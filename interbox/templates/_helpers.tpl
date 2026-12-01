@@ -20,11 +20,47 @@
 {{- $port -}}
 {{- end -}}
 
+{{/* The MLLP ports as a JSON list of `name`, `port` and `target`: `mllp.portCount` ports counted from `mllp.port`. Only the first is a named container port, `mllp`; the others are reached by number, so a change of `mllp.portCount` leaves the pod template alone and restarts no pod. */}}
+{{- define "interbox.mllpPorts" -}}
+{{- $first := int (include "interbox.port" (list "mllp.port" .Values.mllp.port)) -}}
+{{- $raw := toString .Values.mllp.portCount -}}
+{{- if not (regexMatch "^[1-9][0-9]{0,4}$" $raw) -}}
+{{- fail (printf "mllp.portCount must be a whole number from 1 up, got %q" $raw) -}}
+{{- end -}}
+{{- $count := atoi $raw -}}
+{{- $last := sub (add $first $count) 1 -}}
+{{- if gt $last 65535 -}}
+{{- fail (printf "mllp.port %d with mllp.portCount %d ends at port %d, past 65535" $first $count $last) -}}
+{{- end -}}
+{{- $ports := list -}}
+{{- range $offset := until $count -}}
+{{- $port := add $first $offset -}}
+{{- $named := eq $offset 0 -}}
+{{- $ports = append $ports (dict "name" ($named | ternary "mllp" (printf "mllp-%d" $port)) "port" $port "target" ($named | ternary "mllp" (toString $port))) -}}
+{{- end -}}
+{{- toJson $ports -}}
+{{- end -}}
+
+{{/* Fails the render when a port is one of the MLLP ports; takes a list of the root, the name of the port's value and the port. */}}
+{{- define "interbox.refuseMllpPort" -}}
+{{- $root := index . 0 -}}
+{{- $port := int (index . 2) -}}
+{{- if $root.Values.mllp.enabled -}}
+{{- $ports := include "interbox.mllpPorts" $root | fromJsonArray -}}
+{{- $first := int (first $ports).port -}}
+{{- $last := int (last $ports).port -}}
+{{- if and (ge $port $first) (le $port $last) -}}
+{{- if eq $first $last -}}
+{{- fail (printf "%s %d is already taken by the MLLP port (mllp.port)" (index . 1) $port) -}}
+{{- end -}}
+{{- fail (printf "%s %d is already taken by the MLLP ports %d to %d (mllp.port, mllp.portCount)" (index . 1) $port $first $last) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "interbox.apiPort" -}}
 {{- $port := int (include "interbox.port" (list "apiPort" .Values.apiPort)) -}}
-{{- if and .Values.mllp.enabled (eq $port (int .Values.mllp.port)) -}}
-{{- fail (printf "apiPort %d is already taken by the MLLP port (mllp.port)" $port) -}}
-{{- end -}}
+{{- include "interbox.refuseMllpPort" (list . "apiPort" $port) -}}
 {{- $port -}}
 {{- end -}}
 
@@ -186,9 +222,7 @@ app.kubernetes.io/component: workspace
 {{- if eq $port (int (include "interbox.apiPort" .)) -}}
 {{- fail (printf "webhook.port %d is already taken by the API port (apiPort)" $port) -}}
 {{- end -}}
-{{- if and .Values.mllp.enabled (eq $port (int .Values.mllp.port)) -}}
-{{- fail (printf "webhook.port %d is already taken by the MLLP port (mllp.port)" $port) -}}
-{{- end -}}
+{{- include "interbox.refuseMllpPort" (list . "webhook.port" $port) -}}
 {{- $port -}}
 {{- end -}}
 

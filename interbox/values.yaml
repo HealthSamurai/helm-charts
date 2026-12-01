@@ -183,8 +183,10 @@ service:
 mllp:
   # -- Expose MLLP (HL7v2 over raw TCP).
   enabled: true
-  # -- MLLP TCP port. Match the port the workspace's MLLP source listens on.
+  # -- First MLLP TCP port. An MLLP source in the workspace is reachable when it listens on one of the `portCount` ports that start here.
   port: 2575
+  # -- How many MLLP TCP ports the Service carries, counted up from `port`: 20 with port 2575 gives 2575 to 2594. The MLLP Service and the NetworkPolicy list every one. Each MLLP source in the workspace takes its own port of the range, and a port no source listens on refuses connections. A change restarts no pod and edits the load balancer, so set it for the sources you expect. See "Several MLLP sources" in the README.
+  portCount: 1
   service:
     # -- MLLP Service type. Raw TCP, so not an Ingress.
     type: LoadBalancer

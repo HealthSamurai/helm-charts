@@ -24,8 +24,10 @@ spec:
   selector:
     {{- include "interbox.selectorLabels" . | nindent 4 }}
   ports:
-    - name: mllp
+    {{- range include "interbox.mllpPorts" . | fromJsonArray }}
+    - name: {{ .name }}
       protocol: TCP
-      port: {{ .Values.mllp.port }}
-      targetPort: mllp
+      port: {{ int .port }}
+      targetPort: {{ .target }}
+    {{- end }}
 {{- end }}

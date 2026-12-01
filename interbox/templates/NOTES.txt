@@ -16,8 +16,9 @@ Dashboard and API:
 {{- end }}
 
 {{- if .Values.mllp.enabled }}
+{{- $mllpPorts := include "interbox.mllpPorts" . | fromJsonArray }}
 
-MLLP (HL7v2 ingest), TCP {{ .Values.mllp.port }} via {{ .Values.mllp.service.type }}:
+MLLP (HL7v2 ingest), TCP {{ int (first $mllpPorts).port }}{{ if gt (len $mllpPorts) 1 }} to {{ int (last $mllpPorts).port }}{{ end }} via {{ .Values.mllp.service.type }}:
   kubectl -n {{ .Release.Namespace }} get svc {{ include "interbox.fullname" . }}-mllp
 {{- if and (eq .Values.mllp.service.type "LoadBalancer") (not .Values.mllp.service.annotations) }}
   WARNING: the MLLP Service has no annotations, so most clouds give this LoadBalancer a

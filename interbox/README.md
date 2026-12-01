@@ -4,7 +4,7 @@ Integration Engine for Modern Healthcare Solutions. This chart deploys the all-i
 interbox, which ingests HL7v2 over MLLP and runs the pipelines from your workspace, for
 example to deliver FHIR to Aidbox. The API and dashboard run in the same pod as the engine.
 
-![Version: 0.4.0](https://img.shields.io/badge/Version-0.4.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
+![Version: 0.5.0](https://img.shields.io/badge/Version-0.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
 
 ## Installation
 
@@ -41,6 +41,8 @@ value wins.
 
 The dashboard and API listen on `apiPort` (`3001`), and MLLP (HL7v2) gets TCP `2575` on a
 LoadBalancer of its own. Keep `mllp.port` equal to the port your workspace's MLLP source listens on.
+A workspace with more than one MLLP source needs a port for each: see
+[Several MLLP sources](#several-mllp-sources).
 Webhooks are off by default. Set `webhook.enabled: true` when the workspace declares a
 `webhookSource` or a `pullSender`: the engine serves both on one port, `3002`, and tells them
 apart by their `path`. The chart then gives that port a Service of its own, `interbox-webhook`,
@@ -118,6 +120,37 @@ secrets:
   DATABASE_URL: postgres://interbox:pass@pg.internal:5432/interbox?sslmode=require
   AIDBOX_CLIENT_SECRET: <aidbox client secret>
 ```
+
+## Several MLLP sources
+
+Each MLLP source of a workspace listens on a TCP port of its own. `mllp.portCount` sets how
+many ports the chart exposes, counted up from `mllp.port`:
+
+```yaml
+mllp:
+  port: 2575
+  portCount: 20   # 2575 to 2594
+```
+
+The `interbox-mllp` Service then carries all 20 ports on its one LoadBalancer address, and the
+NetworkPolicy admits `mllpFrom` to each. The workspace gives every source a port of the range:
+
+```ts
+pipeline("adt").source(mllpSource({ port: 2575 }))
+pipeline("labs").source(mllpSource({ port: 2576 }))
+```
+
+- A new source on a free port of the range needs a workspace commit and no change here.
+- A port of the range that no source listens on refuses connections.
+- A source on a port outside the range listens in the pod, and no sending system reaches it.
+- `apiPort` and `webhook.port` must lie outside the range, or the render fails.
+- Changing `portCount` restarts no pod: only the first port is a named container port, and the
+  Service reaches the others by number. It does change the Service, so the cloud updates the
+  load balancer the sending systems connect to. Set `portCount` for the sources you expect, and
+  try a later change on a test deployment first.
+- A cloud caps the ports of one LoadBalancer Service. An AWS Network Load Balancer takes 50
+  listeners, and a GKE internal passthrough load balancer takes 100 ports. Past five ports GKE
+  opens the forwarding rule to all ports and limits them in the firewall rule it creates.
 
 ## AKS
 
@@ -379,7 +412,8 @@ route:
 | ingress.pathType | string | `"Prefix"` | Ingress pathType (Prefix | ImplementationSpecific | Exact). |
 | ingress.tls | list | `[]` | Ingress TLS blocks. |
 | mllp.enabled | bool | `true` | Expose MLLP (HL7v2 over raw TCP). |
-| mllp.port | int | `2575` | MLLP TCP port. Match the port the workspace's MLLP source listens on. |
+| mllp.port | int | `2575` | First MLLP TCP port. An MLLP source in the workspace is reachable when it listens on one of the `portCount` ports that start here. |
+| mllp.portCount | int | `1` | How many MLLP TCP ports the Service carries, counted up from `port`: 20 with port 2575 gives 2575 to 2594. The MLLP Service and the NetworkPolicy list every one. Each MLLP source in the workspace takes its own port of the range, and a port no source listens on refuses connections. A change restarts no pod and edits the load balancer, so set it for the sources you expect. See "Several MLLP sources" in the README. |
 | mllp.service.annotations | object | `{}` | MLLP Service annotations. Without the cloud's internal-LB annotation (see values-aks.yaml), most clouds give the LoadBalancer a public IP. |
 | mllp.service.externalTrafficPolicy | string | `"Local"` | `Local` keeps the sender's source IP. Empty = `Cluster`. |
 | mllp.service.loadBalancerIP | string | `""` | Static LB IP, a stable VPN/firewall target. Empty = dynamic. Kubernetes deprecated the field; prefer a cloud annotation. |

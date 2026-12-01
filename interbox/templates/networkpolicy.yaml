@@ -22,8 +22,10 @@ spec:
     {{- end }}
     {{- if .Values.mllp.enabled }}
     - ports:
-        - port: mllp
+        {{- range include "interbox.mllpPorts" . | fromJsonArray }}
+        - port: {{ .target }}
           protocol: TCP
+        {{- end }}
       {{- with .Values.networkPolicy.mllpFrom }}
       from:
         {{- toYaml . | nindent 8 }}
