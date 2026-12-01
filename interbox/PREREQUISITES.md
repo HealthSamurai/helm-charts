@@ -113,9 +113,9 @@ the settings.
 
 ## 5. MLLP exposure
 
-MLLP (HL7v2) is raw TCP on `mllp.port`, served by a LoadBalancer of its own. Keep `mllp.port`
+MLLP (HL7v2) is raw TCP on `tcp.port`, served by a LoadBalancer of its own. Keep `tcp.port`
 equal to the port your workspace's MLLP source listens on. A workspace with several MLLP sources
-needs a port for each: set `mllp.portCount` before the first install, as the README's
+needs a port for each: set `tcp.portCount` before the first install, as the README's
 "Several MLLP sources" section says, because a later change updates the load balancer. The chart
 doesn't make that LB internal by itself, and without a cloud annotation most clouds give it a
 public IP, so add the annotation in an overlay. On AKS, `values-aks.yaml` does it.
@@ -123,4 +123,4 @@ public IP, so add the annotation in an overlay. On AKS, `values-aks.yaml` does i
 **Pin the LB IP.** A dynamic IP can change on reinstall and break the hospital's VPN or
 firewall rules that target it, so pin a free subnet IP and give the network team a stable
 address. On AKS, use the `azure-load-balancer-ipv4` annotation from the README's AKS section
-instead of `mllp.service.loadBalancerIP`.
+instead of `tcp.service.loadBalancerIP`.

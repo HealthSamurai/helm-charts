@@ -1,5 +1,5 @@
 # AKS overlay: helm install interbox healthsamurai/interbox -f values-aks.yaml -f my-values.yaml
-mllp:
+tcp:
   service:
     annotations:
       service.beta.kubernetes.io/azure-load-balancer-internal: "true"

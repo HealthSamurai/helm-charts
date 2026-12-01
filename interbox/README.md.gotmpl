@@ -40,9 +40,10 @@ to sign in, and [PREREQUISITES.md](./PREREQUISITES.md) covers both.
 value wins.
 
 The dashboard and API listen on `apiPort` (`3001`), and MLLP (HL7v2) gets TCP `2575` on a
-LoadBalancer of its own. Keep `mllp.port` equal to the port your workspace's MLLP source listens on.
+LoadBalancer of its own. Keep `tcp.port` equal to the port your workspace's MLLP source listens on.
 A workspace with more than one MLLP source needs a port for each: see
-[Several MLLP sources](#several-mllp-sources).
+[Several MLLP sources](#several-mllp-sources). The `tcp` values were named `mllp` before chart
+0.5.0, and the old names still work: see [Upgrading from chart 0.4.x](#upgrading-from-chart-04x).
 Webhooks are off by default. Set `webhook.enabled: true` when the workspace declares a
 `webhookSource` or a `pullSender`: the engine serves both on one port, `3002`, and tells them
 apart by their `path`. The chart then gives that port a Service of its own, `interbox-webhook`,
@@ -123,17 +124,17 @@ secrets:
 
 ## Several MLLP sources
 
-Each MLLP source of a workspace listens on a TCP port of its own. `mllp.portCount` sets how
-many ports the chart exposes, counted up from `mllp.port`:
+Each MLLP source of a workspace listens on a TCP port of its own. `tcp.portCount` sets how
+many ports the chart exposes, counted up from `tcp.port`:
 
 ```yaml
-mllp:
+tcp:
   port: 2575
   portCount: 20   # 2575 to 2594
 ```
 
 The `interbox-mllp` Service then carries all 20 ports on its one LoadBalancer address, and the
-NetworkPolicy admits `mllpFrom` to each. The workspace gives every source a port of the range:
+NetworkPolicy admits `tcpFrom` to each. The workspace gives every source a port of the range:
 
 ```ts
 pipeline("adt").source(mllpSource({ port: 2575 }))
@@ -158,7 +159,7 @@ pipeline("labs").source(mllpSource({ port: 2576 }))
 idle timeout. Add on top, as needed:
 
 ```yaml
-mllp:
+tcp:
   service:
     annotations:
       service.beta.kubernetes.io/azure-load-balancer-ipv4: 10.20.0.5
@@ -171,7 +172,7 @@ ingress:
 ```
 
 - `azure-load-balancer-ipv4` pins the LB to a free IP in its subnet, so the VPN or firewall
-  target survives a reinstall. Use it instead of `mllp.service.loadBalancerIP`: Kubernetes
+  target survives a reinstall. Use it instead of `tcp.service.loadBalancerIP`: Kubernetes
   deprecated `spec.loadBalancerIP` in 1.24.
 - `loadBalancerSourceRanges` limits the LB to the sender subnets.
 - The dashboard stays private only behind an internal ingress class, one whose controller sits
@@ -222,7 +223,7 @@ networkPolicy:
     - namespaceSelector:
         matchLabels:
           kubernetes.io/metadata.name: ingress-nginx
-  mllpFrom:
+  tcpFrom:
     - ipBlock:
         cidr: 10.10.0.0/16
   webhookFrom:
@@ -232,7 +233,7 @@ networkPolicy:
 ```
 
 The dashboard port accepts only the `dashboardFrom` peers, none by default, and
-`kubectl port-forward` keeps working. The MLLP port accepts the `mllpFrom` peers, or any
+`kubectl port-forward` keeps working. The TCP ports accept the `tcpFrom` peers, or any
 source when the list is empty, which leaves the filtering to `loadBalancerSourceRanges`. With
 `externalTrafficPolicy: Local` the pod sees the senders' own IPs, so `ipBlock` peers match
 them. With `webhook.enabled`, the webhook port accepts the `webhookFrom` peers, or any source
@@ -317,6 +318,35 @@ since during a rolling update the new pod cannot attach it while the old one run
 With `networkPolicy.enabled`, the workspace pod accepts `apiPort` only from the main pods.
 It carries the label `app: interbox-workspace`, not `app: interbox`, so a NetworkPolicy of
 your own that selects the main pods does not cover it.
+
+## Upgrading from chart 0.4.x
+
+Chart 0.5.0 renames two values. The ports they expose are raw TCP, whatever protocol a source
+speaks on them.
+
+| Before 0.5.0 | From 0.5.0 |
+|---|---|
+| `mllp.*` | `tcp.*` |
+| `networkPolicy.mllpFrom` | `networkPolicy.tcpFrom` |
+
+The old names still work. An upgrade needs no change to your values, and with unchanged
+values 0.5.0 renders what 0.4.0 rendered. A key set under an old name overrides the same key
+under the new one, so remove a key from `mllp` when you move it to `tcp`. The install notes
+say when a release still uses an old name.
+
+The Service keeps its name, `interbox-mllp`, and its port names. `tcp.service.name` gives a
+new install another name:
+
+```yaml
+tcp:
+  service:
+    name: interbox-tcp
+```
+
+On a running deployment a new name is a new Service. Helm creates it before it removes the
+old one, so for a moment both ask for a pinned address. The cloud replaces the load balancer,
+open connections drop, and an address that is not pinned changes. Whatever reaches the
+Service by its in-cluster name needs the new one.
 
 ## Upgrading from chart 0.3.x
 
