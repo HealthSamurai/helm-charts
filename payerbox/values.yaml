@@ -19,6 +19,8 @@ aidbox-admin:
     BOX_DB_DATABASE: portal
     BOX_FHIR_COMPLIANT_MODE: true
     BOX_FHIR_SCHEMA_VALIDATION: true
+    # Store extensions in Aidbox's own shape: the portal's SearchParameters read value.code / value.Reference.id
+    BOX_FHIR_CORRECT_AIDBOX_FORMAT: true
     BOX_FHIR_VALIDATION_SKIP_REFERENCE: true
     BOX_SECURITY_AUDIT_LOG_ENABLED: true
     BOX_SETTINGS_MODE: read-write
@@ -98,6 +100,8 @@ aidbox-sandbox:
     BOX_DB_DATABASE: sandbox
     BOX_FHIR_COMPLIANT_MODE: true
     BOX_FHIR_SCHEMA_VALIDATION: true
+    # Store extensions in Aidbox's own shape: the portal's SearchParameters read value.code / value.Reference.id
+    BOX_FHIR_CORRECT_AIDBOX_FORMAT: true
     BOX_SETTINGS_MODE: read-write
     BOX_INIT_BUNDLE: file:///init-bundle/init-bundle.json
     JAVA_OPTS: "-XX:MaxRAMPercentage=75"
