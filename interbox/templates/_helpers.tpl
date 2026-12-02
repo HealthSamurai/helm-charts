@@ -43,23 +43,35 @@
 {{- end -}}
 {{- end -}}
 
-{{/* The TCP ports as a JSON list of `name`, `port` and `target`: `tcp.portCount` ports counted from `tcp.port`. Only the first is a named container port, `mllp`; the others are reached by number, so a change of `tcp.portCount` leaves the pod template alone and restarts no pod. The port names keep `mllp` because renaming a container port restarts the pods. */}}
+{{/* The TCP ports as a JSON list of `name`, `port` and `target`, one for each port of `tcp.ports`. Only the first is a named container port, `mllp`; the others are reached by number, so adding or removing one leaves the pod template alone and restarts no pod. The port names keep `mllp` because renaming a container port restarts the pods. `mllp.port`, the one port before 0.5.0, stands for a list of that port. */}}
 {{- define "interbox.tcpPorts" -}}
-{{- $tcp := include "interbox.tcp" . | fromJson -}}
-{{- $first := int (include "interbox.port" (list "tcp.port" $tcp.port)) -}}
-{{- $raw := toString $tcp.portCount -}}
-{{- if not (regexMatch "^[1-9][0-9]{0,4}$" $raw) -}}
-{{- fail (printf "tcp.portCount must be a whole number from 1 up, got %q" $raw) -}}
+{{- if hasKey .Values.tcp "port" -}}
+{{- fail "tcp.port is not a value of this chart: list the port in tcp.ports" -}}
 {{- end -}}
-{{- $count := atoi $raw -}}
-{{- $last := sub (add $first $count) 1 -}}
-{{- if gt $last 65535 -}}
-{{- fail (printf "tcp.port %d with tcp.portCount %d ends at port %d, past 65535" $first $count $last) -}}
+{{- $tcp := include "interbox.tcp" . | fromJson -}}
+{{- $listed := $tcp.ports -}}
+{{- if not (kindIs "slice" $listed) -}}
+{{- fail (printf "tcp.ports must be a list of ports, got %s" (toJson $listed)) -}}
+{{- end -}}
+{{- $old := hasKey $tcp "port" -}}
+{{- if $old -}}
+{{- if gt (len $listed) 1 -}}
+{{- fail (printf "mllp.port is set and tcp.ports lists %d ports: list every port in tcp.ports and remove mllp.port" (len $listed)) -}}
+{{- end -}}
+{{- $listed = list $tcp.port -}}
+{{- end -}}
+{{- if not $listed -}}
+{{- fail "tcp.ports lists no port: list at least one, or set tcp.enabled to false" -}}
 {{- end -}}
 {{- $ports := list -}}
-{{- range $offset := until $count -}}
-{{- $port := add $first $offset -}}
-{{- $named := eq $offset 0 -}}
+{{- $seen := dict -}}
+{{- range $index, $raw := $listed -}}
+{{- $port := int (include "interbox.port" (list ($old | ternary "mllp.port" (printf "tcp.ports[%d]" $index)) $raw)) -}}
+{{- if hasKey $seen (toString $port) -}}
+{{- fail (printf "tcp.ports lists port %d twice" $port) -}}
+{{- end -}}
+{{- $_ := set $seen (toString $port) true -}}
+{{- $named := eq $index 0 -}}
 {{- $ports = append $ports (dict "name" ($named | ternary "mllp" (printf "mllp-%d" $port)) "port" $port "target" ($named | ternary "mllp" (toString $port))) -}}
 {{- end -}}
 {{- toJson $ports -}}
@@ -70,14 +82,10 @@
 {{- $root := index . 0 -}}
 {{- $port := int (index . 2) -}}
 {{- if (include "interbox.tcp" $root | fromJson).enabled -}}
-{{- $ports := include "interbox.tcpPorts" $root | fromJsonArray -}}
-{{- $first := int (first $ports).port -}}
-{{- $last := int (last $ports).port -}}
-{{- if and (ge $port $first) (le $port $last) -}}
-{{- if eq $first $last -}}
-{{- fail (printf "%s %d is already taken by the TCP port (tcp.port)" (index . 1) $port) -}}
+{{- range include "interbox.tcpPorts" $root | fromJsonArray -}}
+{{- if eq (int .port) $port -}}
+{{- fail (printf "%s %d is already taken by a TCP port (tcp.ports)" (index $ 1) $port) -}}
 {{- end -}}
-{{- fail (printf "%s %d is already taken by the TCP ports %d to %d (tcp.port, tcp.portCount)" (index . 1) $port $first $last) -}}
 {{- end -}}
 {{- end -}}
 {{- end -}}

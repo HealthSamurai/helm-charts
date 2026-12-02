@@ -183,10 +183,9 @@ service:
 tcp:
   # -- Expose raw TCP ports for the workspace's sources that listen on a port of their own: `mllpSource`, HL7v2 over MLLP. This block was named `mllp` before chart 0.5.0.
   enabled: true
-  # -- First TCP port. A source in the workspace is reachable when it listens on one of the `portCount` ports that start here.
-  port: 2575
-  # -- How many TCP ports the Service carries, counted up from `port`: 20 with port 2575 gives 2575 to 2594. The Service and the NetworkPolicy list every one. Each MLLP source in the workspace takes its own port of the range, and a port no source listens on refuses connections. A change restarts no pod and edits the load balancer, so set it for the sources you expect. See "Several MLLP sources" in the README.
-  portCount: 1
+  # -- TCP ports the Service carries, each one listed. A source in the workspace is reachable when it listens on a listed port, and a listed port no source listens on refuses connections. The Service and the NetworkPolicy carry every one. The first is the pod's named container port, so changing it restarts the pods; adding or removing another restarts no pod and edits the load balancer. Before chart 0.5.0 this was the one port `mllp.port`. See "Several MLLP sources" in the README.
+  ports:
+    - 2575
   service:
     # -- Name of the Service. Empty keeps `<fullname>-mllp`, its name before chart 0.5.0. Another name makes a new Service and removes the old one: on a running deployment the cloud replaces the load balancer, open connections drop, and an address that is not pinned changes. Set it at the first install, or see "Upgrading from chart 0.4.x" in the README.
     name: ""
@@ -201,7 +200,7 @@ tcp:
     # -- Sender CIDRs allowed to reach the LB.
     loadBalancerSourceRanges: []
 
-# -- Deprecated: the name of `tcp` before chart 0.5.0, kept so that a deployment's values go on working. A key set here overrides the same key under `tcp`. Move each key to `tcp` and remove it here.
+# -- Deprecated: the name of `tcp` before chart 0.5.0, kept so that a deployment's values go on working. A key set here overrides the same key under `tcp`, and `mllp.port` stands for a `tcp.ports` of that one port. Move each key to `tcp` and remove it here.
 mllp: {}
 
 webhook:

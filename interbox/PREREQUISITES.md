@@ -113,9 +113,9 @@ the settings.
 
 ## 5. MLLP exposure
 
-MLLP (HL7v2) is raw TCP on `tcp.port`, served by a LoadBalancer of its own. Keep `tcp.port`
-equal to the port your workspace's MLLP source listens on. A workspace with several MLLP sources
-needs a port for each: set `tcp.portCount` before the first install, as the README's
+MLLP (HL7v2) is raw TCP on the ports listed in `tcp.ports`, served by a LoadBalancer of its own.
+List the port your workspace's MLLP source listens on. A workspace with several MLLP sources
+needs a port for each: list them before the first install, as the README's
 "Several MLLP sources" section says, because a later change updates the load balancer. The chart
 doesn't make that LB internal by itself, and without a cloud annotation most clouds give it a
 public IP, so add the annotation in an overlay. On AKS, `values-aks.yaml` does it.
