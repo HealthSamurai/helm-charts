@@ -138,6 +138,15 @@ config:
 
   AIDBOX_URL: "http://aidbox:8080"
 
+  # Optional OTLP/HTTP export
+  # OTEL_EXPORTER_OTLP_ENDPOINT: "https://collector.example.com:4318"
+  # OTEL_EXPORTER_OTLP_METRICS_ENDPOINT: "https://collector.example.com:4318/v1/metrics"
+  # OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: "https://collector.example.com:4318/v1/traces"
+  # OTEL_SERVICE_NAME: "interbox-engine"
+  # OTEL_METRIC_EXPORT_INTERVAL: "60000"
+  # OTEL_TRACES_SAMPLER_ARG: "0.05"
+  # OTEL_SDK_DISABLED: "false"
+
 # -- Secret env → Secret (envFrom). Keys are env var names; empty ones are skipped. `DATABASE_URL`
 # is required. The dashboard also needs `INTERBOX_AUTH_ADMIN_PASSWORD` unless
 # `INTERBOX_AUTH_ADMIN_ENABLED` is `false` (OIDC only; see PREREQUISITES.md).
@@ -156,6 +165,7 @@ secrets:
   INTERBOX_LICENSE: ""
 
   AIDBOX_CLIENT_SECRET: ""
+  # OTEL_EXPORTER_OTLP_HEADERS: "Authorization=Bearer%20<token>"
 
   CLAUDE_CODE_OAUTH_TOKEN: ""
   ANTHROPIC_API_KEY: ""

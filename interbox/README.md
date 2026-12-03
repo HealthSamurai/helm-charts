@@ -56,6 +56,28 @@ in an extra ConfigMap rejects startup, and one in `secrets` is ignored. Engine i
 `v2.3.0` ignore the variable. There, each webhook source names its own port, and only a
 source on `webhook.port` is reachable.
 
+## OpenTelemetry
+
+To send metrics and traces using OTLP/HTTP, set the collector's base URL in `config`.
+Put authentication headers in `secrets` or in the Secret named by `secrets.existingSecretName`.
+
+```yaml
+config:
+  OTEL_EXPORTER_OTLP_ENDPOINT: https://collector.example.com:4318
+  OTEL_SERVICE_NAME: interbox-production
+secrets:
+  OTEL_EXPORTER_OTLP_HEADERS: Authorization=Bearer%20<token>
+```
+
+The engine appends `/v1/metrics` and `/v1/traces` to the base URL. Set
+`config.OTEL_EXPORTER_OTLP_METRICS_ENDPOINT` and `config.OTEL_EXPORTER_OTLP_TRACES_ENDPOINT`
+to full URLs to override the base per signal. With no base URL, each signal needs its own
+endpoint. Empty settings use the engine defaults.
+
+`config.OTEL_METRIC_EXPORT_INTERVAL` defaults to 60000 milliseconds, and
+`config.OTEL_TRACES_SAMPLER_ARG` defaults to a 0.05 probability for root spans.
+Set `config.OTEL_SDK_DISABLED: "true"` to disable telemetry, including workspace log events.
+
 ## Setup scenarios
 
 Each snippet adds to the minimal values above, and on AKS you add `-f values-aks.yaml` as
