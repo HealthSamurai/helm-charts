@@ -1,4 +1,9 @@
 {{- if .Values.networkPolicy.enabled }}
+{{- $tcp := include "interbox.tcp" . | fromJson }}
+{{- $tcpFrom := .Values.networkPolicy.tcpFrom }}
+{{- if hasKey .Values.networkPolicy "mllpFrom" }}
+{{- $tcpFrom = .Values.networkPolicy.mllpFrom }}
+{{- end }}
 apiVersion: networking.k8s.io/v1
 kind: NetworkPolicy
 metadata:
@@ -11,7 +16,7 @@ spec:
       {{- include "interbox.selectorLabels" . | nindent 6 }}
   policyTypes:
     - Ingress
-  {{- if or .Values.networkPolicy.dashboardFrom .Values.mllp.enabled .Values.webhook.enabled }}
+  {{- if or .Values.networkPolicy.dashboardFrom $tcp.enabled .Values.webhook.enabled }}
   ingress:
     {{- with .Values.networkPolicy.dashboardFrom }}
     - ports:
@@ -20,11 +25,13 @@ spec:
       from:
         {{- toYaml . | nindent 8 }}
     {{- end }}
-    {{- if .Values.mllp.enabled }}
+    {{- if $tcp.enabled }}
     - ports:
-        - port: mllp
+        {{- range include "interbox.tcpPorts" . | fromJsonArray }}
+        - port: {{ .target }}
           protocol: TCP
-      {{- with .Values.networkPolicy.mllpFrom }}
+        {{- end }}
+      {{- with $tcpFrom }}
       from:
         {{- toYaml . | nindent 8 }}
       {{- end }}

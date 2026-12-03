@@ -20,11 +20,79 @@
 {{- $port -}}
 {{- end -}}
 
+{{/* The `tcp` values as JSON, with every key still set under `mllp`, their name before 0.5.0, laid over them. `mllp` has no defaults, so whatever it holds was set by the deployment. */}}
+{{- define "interbox.tcp" -}}
+{{- mergeOverwrite (deepCopy .Values.tcp) (deepCopy (.Values.mllp | default dict)) | toJson -}}
+{{- end -}}
+
+{{/* The name of the TCP Service: `tcp.service.name`, or `<fullname>-mllp`, its name before 0.5.0, so that an upgrade leaves a running deployment's load balancer alone. */}}
+{{- define "interbox.tcpServiceName" -}}
+{{- $fullname := include "interbox.fullname" . -}}
+{{- $name := (include "interbox.tcp" . | fromJson).service.name -}}
+{{- if not $name -}}
+{{- printf "%s-mllp" $fullname -}}
+{{- else -}}
+{{- $name = toString $name -}}
+{{- if or (gt (len $name) 63) (not (regexMatch "^[a-z]([-a-z0-9]*[a-z0-9])?$" $name)) -}}
+{{- fail (printf "tcp.service.name must be a DNS label: at most 63 lowercase letters, digits and hyphens, starting with a letter and not ending with a hyphen; got %q" $name) -}}
+{{- end -}}
+{{- if has $name (list $fullname (printf "%s-webhook" $fullname) (printf "%s-workspace" $fullname)) -}}
+{{- fail (printf "tcp.service.name %q is the name of another Service of this chart" $name) -}}
+{{- end -}}
+{{- $name -}}
+{{- end -}}
+{{- end -}}
+
+{{/* The TCP ports as a JSON list of `name`, `port` and `target`, one for each port of `tcp.ports`. Only the first is a named container port, `mllp`; the others are reached by number, so adding or removing one leaves the pod template alone and restarts no pod. The port names keep `mllp` because renaming a container port restarts the pods. `mllp.port`, the one port before 0.5.0, stands for a list of that port. */}}
+{{- define "interbox.tcpPorts" -}}
+{{- if hasKey .Values.tcp "port" -}}
+{{- fail "tcp.port is not a value of this chart: list the port in tcp.ports" -}}
+{{- end -}}
+{{- $tcp := include "interbox.tcp" . | fromJson -}}
+{{- $listed := $tcp.ports -}}
+{{- if not (kindIs "slice" $listed) -}}
+{{- fail (printf "tcp.ports must be a list of ports, got %s" (toJson $listed)) -}}
+{{- end -}}
+{{- $old := hasKey $tcp "port" -}}
+{{- if $old -}}
+{{- if gt (len $listed) 1 -}}
+{{- fail (printf "mllp.port is set and tcp.ports lists %d ports: list every port in tcp.ports and remove mllp.port" (len $listed)) -}}
+{{- end -}}
+{{- $listed = list $tcp.port -}}
+{{- end -}}
+{{- if not $listed -}}
+{{- fail "tcp.ports lists no port: list at least one, or set tcp.enabled to false" -}}
+{{- end -}}
+{{- $ports := list -}}
+{{- $seen := dict -}}
+{{- range $index, $raw := $listed -}}
+{{- $port := int (include "interbox.port" (list ($old | ternary "mllp.port" (printf "tcp.ports[%d]" $index)) $raw)) -}}
+{{- if hasKey $seen (toString $port) -}}
+{{- fail (printf "tcp.ports lists port %d twice" $port) -}}
+{{- end -}}
+{{- $_ := set $seen (toString $port) true -}}
+{{- $named := eq $index 0 -}}
+{{- $ports = append $ports (dict "name" ($named | ternary "mllp" (printf "mllp-%d" $port)) "port" $port "target" ($named | ternary "mllp" (toString $port))) -}}
+{{- end -}}
+{{- toJson $ports -}}
+{{- end -}}
+
+{{/* Fails the render when a port is one of the TCP ports; takes a list of the root, the name of the port's value and the port. */}}
+{{- define "interbox.refuseTcpPort" -}}
+{{- $root := index . 0 -}}
+{{- $port := int (index . 2) -}}
+{{- if (include "interbox.tcp" $root | fromJson).enabled -}}
+{{- range include "interbox.tcpPorts" $root | fromJsonArray -}}
+{{- if eq (int .port) $port -}}
+{{- fail (printf "%s %d is already taken by a TCP port (tcp.ports)" (index $ 1) $port) -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "interbox.apiPort" -}}
 {{- $port := int (include "interbox.port" (list "apiPort" .Values.apiPort)) -}}
-{{- if and .Values.mllp.enabled (eq $port (int .Values.mllp.port)) -}}
-{{- fail (printf "apiPort %d is already taken by the MLLP port (mllp.port)" $port) -}}
-{{- end -}}
+{{- include "interbox.refuseTcpPort" (list . "apiPort" $port) -}}
 {{- $port -}}
 {{- end -}}
 
@@ -186,9 +254,7 @@ app.kubernetes.io/component: workspace
 {{- if eq $port (int (include "interbox.apiPort" .)) -}}
 {{- fail (printf "webhook.port %d is already taken by the API port (apiPort)" $port) -}}
 {{- end -}}
-{{- if and .Values.mllp.enabled (eq $port (int .Values.mllp.port)) -}}
-{{- fail (printf "webhook.port %d is already taken by the MLLP port (mllp.port)" $port) -}}
-{{- end -}}
+{{- include "interbox.refuseTcpPort" (list . "webhook.port" $port) -}}
 {{- $port -}}
 {{- end -}}
 

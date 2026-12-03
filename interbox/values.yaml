@@ -180,15 +180,18 @@ service:
   # -- Dashboard/API Service annotations.
   annotations: {}
 
-mllp:
-  # -- Expose MLLP (HL7v2 over raw TCP).
+tcp:
+  # -- Expose raw TCP ports for the workspace's sources that listen on a port of their own: `mllpSource`, HL7v2 over MLLP.
   enabled: true
-  # -- MLLP TCP port. Match the port the workspace's MLLP source listens on.
-  port: 2575
+  # -- TCP ports the Service carries, each one listed. A source in the workspace is reachable when it listens on a listed port, and a listed port no source listens on refuses connections. The Service and the NetworkPolicy carry every one. The first is the pod's named container port, so changing it restarts the pods; adding or removing another restarts no pod and edits the load balancer. See "Several MLLP sources" in the README.
+  ports:
+    - 2575
   service:
-    # -- MLLP Service type. Raw TCP, so not an Ingress.
+    # -- Name of the Service. Empty keeps `<fullname>-mllp`, its name before chart 0.5.0. Another name makes a new Service and removes the old one: on a running deployment the cloud replaces the load balancer, open connections drop, and an address that is not pinned changes. Set it at the first install, or see "Upgrading from chart 0.4.x" in the README.
+    name: ""
+    # -- Service type. Raw TCP, so not an Ingress.
     type: LoadBalancer
-    # -- MLLP Service annotations. Without the cloud's internal-LB annotation (see values-aks.yaml), most clouds give the LoadBalancer a public IP.
+    # -- Service annotations. Without the cloud's internal-LB annotation (see values-aks.yaml), most clouds give the LoadBalancer a public IP.
     annotations: {}
     # -- `Local` keeps the sender's source IP. Empty = `Cluster`.
     externalTrafficPolicy: Local
@@ -196,6 +199,9 @@ mllp:
     loadBalancerIP: ""
     # -- Sender CIDRs allowed to reach the LB.
     loadBalancerSourceRanges: []
+
+# -- Deprecated: the name of `tcp` before chart 0.5.0, kept so that a deployment's values go on working. A key set here overrides the same key under `tcp`, and `mllp.port` stands for a `tcp.ports` of that one port. Move each key to `tcp` and remove it here.
+mllp: {}
 
 webhook:
   # -- Expose the webhook port: a container port, `INTERBOX_WEBHOOK_PORT`, and the `interbox-webhook` Service, always ClusterIP whatever `service.type` is. One port serves every `webhookSource` and every `pullSender`; the engine routes each request to its pipeline by `path`. Turn it on when the workspace declares either: while it is off, the engine still listens on `webhook.port` for them, but no Service carries the port.
@@ -250,7 +256,7 @@ networkPolicy:
   enabled: false
   # -- NetworkPolicyPeers allowed to reach the dashboard/API port. Empty = none; `kubectl port-forward` still works.
   dashboardFrom: []
-  # -- NetworkPolicyPeers allowed to reach the MLLP port. Empty = any source.
-  mllpFrom: []
+  # -- NetworkPolicyPeers allowed to reach the TCP ports. Empty = any source.
+  tcpFrom: []
   # -- NetworkPolicyPeers allowed to reach the webhook port, e.g. the Aidbox pods. Empty = any source.
   webhookFrom: []

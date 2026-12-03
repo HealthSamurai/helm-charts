@@ -1,0 +1,34 @@
+{{- $tcp := include "interbox.tcp" . | fromJson }}
+{{- if $tcp.enabled }}
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ include "interbox.tcpServiceName" . }}
+  labels:
+    {{- include "interbox.labels" . | nindent 4 }}
+  {{- with $tcp.service.annotations }}
+  annotations:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+spec:
+  type: {{ $tcp.service.type }}
+  {{- if and (ne $tcp.service.type "ClusterIP") $tcp.service.externalTrafficPolicy }}
+  externalTrafficPolicy: {{ $tcp.service.externalTrafficPolicy }}
+  {{- end }}
+  {{- if and (ne $tcp.service.type "ClusterIP") $tcp.service.loadBalancerIP }}
+  loadBalancerIP: {{ $tcp.service.loadBalancerIP | quote }}
+  {{- end }}
+  {{- with $tcp.service.loadBalancerSourceRanges }}
+  loadBalancerSourceRanges:
+    {{- toYaml . | nindent 4 }}
+  {{- end }}
+  selector:
+    {{- include "interbox.selectorLabels" . | nindent 4 }}
+  ports:
+    {{- range include "interbox.tcpPorts" . | fromJsonArray }}
+    - name: {{ .name }}
+      protocol: TCP
+      port: {{ int .port }}
+      targetPort: {{ .target }}
+    {{- end }}
+{{- end }}
