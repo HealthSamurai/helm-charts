@@ -234,6 +234,28 @@ entries:
   interbox:
   - apiVersion: v2
     appVersion: edge
+    created: "2026-12-03T12:04:28.582168175Z"
+    description: Integration Engine for Modern Healthcare Solutions
+    digest: ee9220281635dc97d7a71a75411d3e08dce17da9a68d0c1745c7343f6cbce21b
+    home: https://www.health-samurai.io/interbox
+    icon: https://raw.githubusercontent.com/HealthSamurai/helm-charts/main/interbox/icon.png
+    keywords:
+    - hl7
+    - hl7v2
+    - fhir
+    - mllp
+    - webhook
+    - integration
+    - interbox
+    maintainers:
+    - name: Health Samurai
+    name: interbox
+    type: application
+    urls:
+    - interbox-0.5.0.tgz
+    version: 0.5.0
+  - apiVersion: v2
+    appVersion: edge
     created: "2026-11-25T04:10:43.974625064Z"
     description: Integration Engine for Modern Healthcare Solutions
     digest: 329bb3f81f7d889f957ccdf1d7ad23bd11d97ee55dfe6657d6e94b6a241cc402
@@ -952,4 +974,4 @@ entries:
     urls:
     - termbox-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-02T04:49:06.454424754Z"
+generated: "2026-12-03T12:04:28.582306984Z"
