@@ -453,7 +453,7 @@ route:
 | nameOverride | string | `""` | Override the chart name used in resource names. |
 | networkPolicy.dashboardFrom | list | `[]` | NetworkPolicyPeers allowed to reach the dashboard/API port. Empty = none; `kubectl port-forward` still works. |
 | networkPolicy.enabled | bool | `false` | Render an ingress-only NetworkPolicy for the pod. Egress stays open. |
-| networkPolicy.tcpFrom | list | `[]` | NetworkPolicyPeers allowed to reach the TCP ports. Empty = any source. `mllpFrom`, its name before chart 0.5.0, still works and wins when set. |
+| networkPolicy.tcpFrom | list | `[]` | NetworkPolicyPeers allowed to reach the TCP ports. Empty = any source. |
 | networkPolicy.webhookFrom | list | `[]` | NetworkPolicyPeers allowed to reach the webhook port, e.g. the Aidbox pods. Empty = any source. |
 | nodeSelector | object | `{}` | Node selector for scheduling. |
 | podAnnotations | object | `{}` | Pod annotations. |
@@ -486,8 +486,8 @@ route:
 | serviceAccount.create | bool | `false` | Create a ServiceAccount for the pod. |
 | serviceAccount.name | string | `""` | ServiceAccount name (default: the fullname when `create` is true). |
 | strategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Deployment strategy. The default starts a new pod and waits for it to be ready before it stops an old one. `type: Recreate` drops `rollingUpdate` and stops every old pod first. |
-| tcp.enabled | bool | `true` | Expose raw TCP ports for the workspace's sources that listen on a port of their own: `mllpSource`, HL7v2 over MLLP. This block was named `mllp` before chart 0.5.0. |
-| tcp.ports | list | `[2575]` | TCP ports the Service carries, each one listed. A source in the workspace is reachable when it listens on a listed port, and a listed port no source listens on refuses connections. The Service and the NetworkPolicy carry every one. The first is the pod's named container port, so changing it restarts the pods; adding or removing another restarts no pod and edits the load balancer. Before chart 0.5.0 this was the one port `mllp.port`. See "Several MLLP sources" in the README. |
+| tcp.enabled | bool | `true` | Expose raw TCP ports for the workspace's sources that listen on a port of their own: `mllpSource`, HL7v2 over MLLP. |
+| tcp.ports | list | `[2575]` | TCP ports the Service carries, each one listed. A source in the workspace is reachable when it listens on a listed port, and a listed port no source listens on refuses connections. The Service and the NetworkPolicy carry every one. The first is the pod's named container port, so changing it restarts the pods; adding or removing another restarts no pod and edits the load balancer. See "Several MLLP sources" in the README. |
 | tcp.service.annotations | object | `{}` | Service annotations. Without the cloud's internal-LB annotation (see values-aks.yaml), most clouds give the LoadBalancer a public IP. |
 | tcp.service.externalTrafficPolicy | string | `"Local"` | `Local` keeps the sender's source IP. Empty = `Cluster`. |
 | tcp.service.loadBalancerIP | string | `""` | Static LB IP, a stable VPN/firewall target. Empty = dynamic. Kubernetes deprecated the field; prefer a cloud annotation. |
