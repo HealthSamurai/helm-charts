@@ -36,8 +36,9 @@ Common labels
 {{- define "mdmbox.labels" -}}
 helm.sh/chart: {{ include "mdmbox.chart" . }}
 {{ include "mdmbox.selectorLabels" . }}
-{{- if .Chart.AppVersion }}
-app.kubernetes.io/version: {{ .Chart.AppVersion | quote }}
+{{- $tag := .Values.image.tag | default .Chart.AppVersion | toString }}
+{{- if and (not .Values.image.digest) (regexMatch "^[A-Za-z0-9]([A-Za-z0-9_.-]{0,61}[A-Za-z0-9])?$" $tag) }}
+app.kubernetes.io/version: {{ $tag | quote }}
 {{- end }}
 app.kubernetes.io/managed-by: {{ .Release.Service }}
 {{- end }}

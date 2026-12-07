@@ -8,6 +8,8 @@
 
 The default image is `healthsamurai/mdmbox:latest`, which follows the newest published release. To stay on a selected monthly version, set `image.tag` to `YYMM`; to pin a release, use an exact published `YYMM.N` tag or set `image.digest`. The default `image.pullPolicy: Always` checks for an updated image whenever a pod starts; restart the deployment to pick up an updated image. `edge` is a development image and must be selected explicitly.
 
+The `app.kubernetes.io/version` label shows the selected image tag, including `latest`. The chart omits this label for digest-pinned images and for tags that exceed Kubernetes label limits. To identify the image actually running in a pod, inspect its `status.containerStatuses[].imageID`.
+
 MDMbox needs a PostgreSQL 14+ database shared with Aidbox. Supply `BOX_DB_*` directly through `config` and `extraEnvFromSecrets`, or reuse Aidbox's ConfigMap and Secret through `aidboxConfigMap` and `aidboxSecret`.
 
 The chart itself does not provision PostgreSQL — bring your own (managed service, an in-cluster operator, or the [bitnami/postgresql](https://artifacthub.io/packages/helm/bitnami/postgresql) chart).
