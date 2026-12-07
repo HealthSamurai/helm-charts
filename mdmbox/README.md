@@ -226,6 +226,6 @@ Size PostgreSQL's connection budget for all pods, including additional pods duri
 | startupProbe.periodSeconds | int | `5` |  |
 | terminationGracePeriodSeconds | int | `60` | Time in seconds allowed for workers and other application components to stop before forced termination. |
 | tolerations | list | `[]` |  |
-| updateStrategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Deployment update strategy. |
+| updateStrategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Use RollingUpdate for routine upgrades. Recreate stops all old pods before starting replacements. Even with multiple replicas, the MDMbox API and Admin UI are unavailable until the first replacement pod is ready. |
 | volumeMounts | list | `[]` |  |
 | volumes | list | `[]` |  |

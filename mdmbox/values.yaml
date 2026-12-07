@@ -127,7 +127,9 @@ extraEnvFromConfigMaps: []
 # and database credentials when not supplied by aidboxSecret.
 extraEnvFromSecrets: []
 
-# -- Deployment update strategy.
+# -- Use RollingUpdate for routine upgrades. Recreate stops all old pods before
+# starting replacements. Even with multiple replicas, the MDMbox API and Admin UI
+# are unavailable until the first replacement pod is ready.
 updateStrategy:
   type: RollingUpdate
   rollingUpdate:
