@@ -150,11 +150,11 @@ All referenced ConfigMaps and Secrets must exist in the release namespace. To re
 
 The chart defaults to one pod. For two pods, set `replicaCount: 2` and point both at the same PostgreSQL database. With autoscaling enabled, `autoscaling.minReplicas` and `autoscaling.maxReplicas` set the range.
 
-Job recovery depends on the MDMbox image you deploy. Check the guidance for your version before scaling workloads that use [Model builder](https://www.health-samurai.io/docs/mdmbox/matching-models) or [Bulk matching](https://www.health-samurai.io/docs/mdmbox/bulk-match).
+On MDMbox `2610.0`, a [Bulk matching job](https://www.health-samurai.io/docs/mdmbox/bulk-match#resume-a-stopped-job) interrupted by the loss of its pod becomes `failed` and requires a new **Start**. This applies to both `RollingUpdate` and `Recreate`. Before rollout, let the job finish or use **Stop** and wait for `paused`. See [Updating MDMbox](https://www.health-samurai.io/docs/mdmbox/deployment/updating-mdmbox) for version-specific guidance on Bulk matching and Model builder jobs.
 
 ## Continuous matching upgrades
 
-During a rolling update, the old and new MDMbox versions run concurrently until the replacement pods are ready. One pod owns each Continuous matching process. When that pod stops, another resumes the process. Matching briefly pauses during handover while the database continues to capture inserts. Any instance can handle Continuous matching API and admin UI commands.
+One pod owns each active Continuous matching process. During a rolling update, another pod resumes the process with its saved model version after the owner stops. Any running instance can handle Continuous matching API and Admin UI commands. With `Recreate`, matching waits until a replacement pod starts. PostgreSQL continues to capture source changes while the capture trigger is installed. If initial preparation was interrupted, the replacement restarts the build.
 
 ```yaml
 updateStrategy:
