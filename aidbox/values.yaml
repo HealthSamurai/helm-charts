@@ -182,6 +182,8 @@ updateStrategy:
 affinity: {}
 tolerations: []
 nodeSelector: {}
+# -- Name of an existing PriorityClass for the pod. When empty, the cluster default applies.
+priorityClassName: ""
 # -- Pod topology spread constraints. When empty, pods are softly spread across
 # zones (`topology.kubernetes.io/zone`, maxSkew 1, ScheduleAnyway) using the chart's selector labels.
 topologySpreadConstraints: []
