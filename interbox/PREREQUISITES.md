@@ -93,7 +93,12 @@ The keys are env var names:
 | `INTERBOX_WORKSPACE_GIT_KEY` | for a private workspace repo | token or SSH key for the workspace repo |
 | `INTERBOX_LICENSE` | no | blank = activate via dashboard |
 | `AIDBOX_CLIENT_SECRET` | if using Aidbox | Aidbox client secret |
+| `OTEL_EXPORTER_OTLP_HEADERS` | if the collector requires authentication | URL-encoded OTLP request headers |
 | `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | no | dashboard assistant auth |
+
+For optional metrics and traces, provide an OTLP/HTTP collector reachable from the engine
+pods. Use HTTPS outside a trusted network. The [OpenTelemetry setup](./README.md#opentelemetry)
+lists the base and per-signal endpoints. The installed engine image must support these settings.
 
 ## 4. Workspace and dashboard sign-in
 
