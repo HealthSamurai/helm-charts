@@ -37,8 +37,9 @@ service:
   type: ClusterIP
   port: 3000
 
-# -- Prometheus listener and in-cluster Service port. Keep access to this
-# unauthenticated endpoint restricted to trusted monitoring clients.
+# -- Prometheus listener and port on the application Service (MDMbox 2610.0+).
+# With NodePort or LoadBalancer, both HTTP and metrics use that Service type.
+# Restrict metrics access to trusted monitoring clients.
 metrics:
   enabled: true
   port: 9464

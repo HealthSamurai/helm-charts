@@ -4,18 +4,11 @@ Health endpoints (served on port {{ .Values.service.port }}):
   - liveness:  /healthz
   - readiness: /readyz
 
-Get the application URL:
-{{- if .Values.ingress.enabled }}
-{{- range $host := .Values.ingress.hosts }}
-  {{- range .paths }}
-  http{{ if $.Values.ingress.tls }}s{{ end }}://{{ $host.host }}{{ .path }}
-  {{- end }}
-{{- end }}
-{{- else }}
+Open the Admin UI at /mdmbox on your public Aidbox URL (BOX_WEB_BASE_URL).
+Aidbox must be able to reach the MDMbox Service. This release's values can use:
+  config:
+    MDMBOX_AIDBOX_APP_ENDPOINT_URL: http://{{ include "mdmbox.fullname" . }}.{{ .Release.Namespace }}:{{ .Values.service.port }}/api/aidbox-app-proxy
 
-  # Forward the service to localhost:
+To check readiness directly, run:
   kubectl --namespace {{ .Release.Namespace }} port-forward svc/{{ include "mdmbox.fullname" . }} {{ .Values.service.port }}:{{ .Values.service.port }}
-
-  # Then open:
-  echo "http://127.0.0.1:{{ .Values.service.port }}"
-{{- end }}
+Then visit http://127.0.0.1:{{ .Values.service.port }}/readyz
