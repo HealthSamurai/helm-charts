@@ -1,5 +1,5 @@
-# -- Number of MDMbox replicas sharing the same database when autoscaling is disabled.
-replicaCount: 2
+# -- Number of MDMbox pods when autoscaling is disabled.
+replicaCount: 1
 
 image:
   repository: healthsamurai/mdmbox
