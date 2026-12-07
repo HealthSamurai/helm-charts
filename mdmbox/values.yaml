@@ -1,4 +1,5 @@
-replicaCount: 1
+# -- Number of MDMbox replicas sharing the same database when autoscaling is disabled.
+replicaCount: 2
 
 image:
   repository: healthsamurai/mdmbox

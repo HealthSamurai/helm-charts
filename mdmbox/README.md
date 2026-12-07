@@ -2,7 +2,7 @@
 
 Probabilistic record matching service by Health Samurai
 
-![Version: 0.1.4](https://img.shields.io/badge/Version-0.1.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
+![Version: 0.2.0](https://img.shields.io/badge/Version-0.2.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
 ## Installation
 
@@ -135,7 +135,9 @@ helm upgrade --install mdmbox healthsamurai/mdmbox \
 
 The release lands in the `mdmbox` namespace, creating it if needed. All referenced ConfigMaps and Secrets must be available in the release's namespace.
 
-## Continuous matching upgrades
+## Replicas and rolling updates
+
+The chart runs two replicas by default. Configure a shared database and, if you use a separate Model builder workspace, point both replicas at that workspace. Use an MDMbox image with replica-aware Model builder and Bulk matching jobs. For an earlier image, set `replicaCount: 1`.
 
 During a rolling update, the old and new MDMbox versions run concurrently until the replacement pods are ready. Each model has one matching owner at a time; another instance automatically resumes matching after the owner stops. Matching briefly pauses during handover; database insert capture continues. API and admin UI commands can be handled by any instance.
 
@@ -192,7 +194,7 @@ Size PostgreSQL's connection budget for all pods, including additional pods duri
 | readinessProbe.httpGet.port | string | `"main"` |  |
 | readinessProbe.periodSeconds | int | `10` |  |
 | readinessProbe.successThreshold | int | `1` |  |
-| replicaCount | int | `1` |  |
+| replicaCount | int | `2` | Number of MDMbox replicas sharing the same database when autoscaling is disabled. |
 | resources.requests.cpu | string | `"500m"` |  |
 | resources.requests.memory | string | `"1Gi"` |  |
 | securityContext | object | `{}` |  |
