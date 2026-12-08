@@ -2,17 +2,19 @@
 
 Probabilistic record matching service by Health Samurai
 
-![Version: 0.1.4](https://img.shields.io/badge/Version-0.1.4-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
+![Version: 0.1.5](https://img.shields.io/badge/Version-0.1.5-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: latest](https://img.shields.io/badge/AppVersion-latest-informational?style=flat-square)
 
 ## Installation
 
 The default image is `healthsamurai/mdmbox:latest`, which follows the newest published release. To stay on a selected monthly version, set `image.tag` to `YYMM`; to pin a release, use an exact published `YYMM.N` tag or set `image.digest`. The default `image.pullPolicy: Always` checks for an updated image whenever a pod starts; restart the deployment to pick up an updated image. `edge` is a development image and must be selected explicitly.
 
+The `app.kubernetes.io/version` label shows the selected image tag, including `latest`. The chart omits this label for digest-pinned images and for tags that exceed Kubernetes label limits. To identify the image actually running in a pod, inspect its `status.containerStatuses[].imageID`.
+
 MDMbox needs a PostgreSQL 14+ database shared with Aidbox. Supply `BOX_DB_*` directly through `config` and `extraEnvFromSecrets`, or reuse Aidbox's ConfigMap and Secret through `aidboxConfigMap` and `aidboxSecret`.
 
 The chart itself does not provision PostgreSQL — bring your own (managed service, an in-cluster operator, or the [bitnami/postgresql](https://artifacthub.io/packages/helm/bitnami/postgresql) chart).
 
-MDMbox requires an active license for API access. For production, obtain a license JWT from the Aidbox portal and supply `MDMBOX_LICENSE` through a Secret. For local development, leave it unset, open MDMbox after installation, and select **Sign in to activate** to activate through the browser. The browser-issued license is stored in the database and reused after restarts. See [License configuration](https://www.health-samurai.io/docs/mdmbox/config-reference#license).
+MDMbox requires an active license for API access. For production, obtain a license JWT from the Aidbox portal and supply `MDMBOX_LICENSE` through a Secret. For local development, open `/mdmbox` on your public Aidbox URL, sign in, and select **Sign in to activate**. The browser-issued license is stored in the database and reused after restarts. See [License configuration](https://www.health-samurai.io/docs/mdmbox/config-reference#license).
 
 ### MDMbox-specific configuration
 
@@ -49,7 +51,7 @@ See the [Configuration reference](https://www.health-samurai.io/docs/mdmbox/conf
 - Matching and FHIR: `MDMBOX_MATCH_DEFAULT_COUNT`, `MDMBOX_TEFCA_MODE`, and `MDMBOX_DEFAULT_FHIR_RELEASE`.
 - Merge and unmerge algorithms: `MDMBOX_BUILT_IN_ALGORITHMS`, `MDMBOX_ALGORITHM_GIT_URL`, `MDMBOX_ALGORITHM_GIT_REF`, `MDMBOX_ALGORITHM_GIT_USERNAME`, `MDMBOX_ALGORITHM_GIT_TOKEN_FILE`, and `MDMBOX_ALGORITHM_GIT_CA_FILE`. Token and CA file paths must refer to files mounted through `volumes` and `volumeMounts`; `envFrom` does not mount files.
 - HTTP: `MDMBOX_HTTP_HOST`; set the port through `service.port`, which supplies `MDMBOX_HTTP_PORT` for the container and keeps the Service and probes aligned.
-- Monitoring: the chart exposes Prometheus metrics on a separate `metrics` Service port. Set `metrics.serviceMonitor.enabled: true` when using Prometheus Operator and configure `metrics.serviceMonitor.labels` for your Prometheus selector. The metrics endpoint is unauthenticated; restrict access to trusted monitoring clients. Set `metrics.enabled: false` to disable it.
+- Monitoring: MDMbox `2610.0` and later serve Prometheus metrics on the `metrics` port of the application Service. The default `ClusterIP` keeps both ports in the cluster. Choosing `NodePort` or `LoadBalancer` also exposes the unauthenticated metrics port through that Service. Restrict its network access to trusted clients or set `metrics.enabled: false`. For Prometheus Operator, set `metrics.serviceMonitor.enabled: true` and supply labels matching your Prometheus selector.
 
 ### MDMbox secrets
 
@@ -60,7 +62,7 @@ apiVersion: v1
 kind: Secret
 metadata:
   name: mdmbox-secrets
-  namespace: mdmbox
+  namespace: aidbox
 type: Opaque
 stringData:
   MDMBOX_LICENSE: "<license JWT>"
@@ -123,21 +125,36 @@ extraEnvFromSecrets:
 
 MDMbox and Aidbox then share the same PostgreSQL instance and FHIR data.
 
+Open the Admin UI at `/mdmbox` on the public Aidbox URL. Aidbox forwards requests to the MDMbox Service. The application's default endpoint, `http://mdmbox:3000/api/aidbox-app-proxy`, works for a Service named `mdmbox` on port `3000` in the same namespace as Aidbox. If the Service name, port or namespace differs, set `config.MDMBOX_AIDBOX_APP_ENDPOINT_URL` to its address as seen by Aidbox. For example, for release `matching` in namespace `records`:
+
+```yaml
+service:
+  port: 8080
+config:
+  MDMBOX_AIDBOX_APP_ENDPOINT_URL: http://matching-mdmbox.records:8080/api/aidbox-app-proxy
+```
+
 ### Install
 
 ```console
 helm repo add healthsamurai https://healthsamurai.github.io/helm-charts
 
 helm upgrade --install mdmbox healthsamurai/mdmbox \
-  --namespace mdmbox --create-namespace \
+  --namespace aidbox \
   --values /path/to/values.yaml
 ```
 
-The release lands in the `mdmbox` namespace, creating it if needed. All referenced ConfigMaps and Secrets must be available in the release's namespace.
+All referenced ConfigMaps and Secrets must exist in the release namespace. To reuse an existing Aidbox ConfigMap or Secret, set `--namespace` to the Aidbox namespace.
+
+## Replicas
+
+The chart defaults to one pod. For two pods, set `replicaCount: 2` and point both at the same PostgreSQL database. With autoscaling enabled, `autoscaling.minReplicas` and `autoscaling.maxReplicas` set the range.
+
+On MDMbox `2610.0`, a [Bulk matching job](https://www.health-samurai.io/docs/mdmbox/bulk-match#resume-a-stopped-job) interrupted by the loss of its pod becomes `failed` and requires a new **Start**. This applies to both `RollingUpdate` and `Recreate`. Before rollout, let the job finish or use **Stop** and wait for `paused`. See [Updating MDMbox](https://www.health-samurai.io/docs/mdmbox/deployment/updating-mdmbox) for version-specific guidance on Bulk matching and Model builder jobs.
 
 ## Continuous matching upgrades
 
-During a rolling update, the old and new MDMbox versions run concurrently until the replacement pods are ready. Each model has one matching owner at a time; another instance automatically resumes matching after the owner stops. Matching briefly pauses during handover; database insert capture continues. API and admin UI commands can be handled by any instance.
+One pod owns each active Continuous matching process. During a rolling update, another pod resumes the process with its saved model version after the owner stops. Any running instance can handle Continuous matching API and Admin UI commands. With `Recreate`, matching waits until a replacement pod starts. PostgreSQL continues to capture source changes while the capture trigger is installed. If initial preparation was interrupted, the replacement restarts the build.
 
 ```yaml
 updateStrategy:
@@ -181,7 +198,7 @@ Size PostgreSQL's connection budget for all pods, including additional pods duri
 | livenessProbe.httpGet.path | string | `"/healthz"` |  |
 | livenessProbe.httpGet.port | string | `"main"` |  |
 | livenessProbe.periodSeconds | int | `10` |  |
-| metrics | object | `{"enabled":true,"port":9464,"serviceMonitor":{"enabled":false,"interval":"30s","labels":{}}}` | Prometheus listener and in-cluster Service port. Keep access to this unauthenticated endpoint restricted to trusted monitoring clients. |
+| metrics | object | `{"enabled":true,"port":9464,"serviceMonitor":{"enabled":false,"interval":"30s","labels":{}}}` | Prometheus listener and port on the application Service (MDMbox 2610.0+). With NodePort or LoadBalancer, both HTTP and metrics use that Service type. Restrict metrics access to trusted monitoring clients. |
 | nameOverride | string | `""` |  |
 | nodeSelector | object | `{}` |  |
 | podAnnotations | object | `{}` |  |
@@ -192,7 +209,7 @@ Size PostgreSQL's connection budget for all pods, including additional pods duri
 | readinessProbe.httpGet.port | string | `"main"` |  |
 | readinessProbe.periodSeconds | int | `10` |  |
 | readinessProbe.successThreshold | int | `1` |  |
-| replicaCount | int | `1` |  |
+| replicaCount | int | `1` | Number of MDMbox pods when autoscaling is disabled. |
 | resources.requests.cpu | string | `"500m"` |  |
 | resources.requests.memory | string | `"1Gi"` |  |
 | securityContext | object | `{}` |  |
@@ -209,6 +226,6 @@ Size PostgreSQL's connection budget for all pods, including additional pods duri
 | startupProbe.periodSeconds | int | `5` |  |
 | terminationGracePeriodSeconds | int | `60` | Time in seconds allowed for workers and other application components to stop before forced termination. |
 | tolerations | list | `[]` |  |
-| updateStrategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Deployment update strategy. |
+| updateStrategy | object | `{"rollingUpdate":{"maxSurge":1,"maxUnavailable":0},"type":"RollingUpdate"}` | Use RollingUpdate for routine upgrades. Recreate stops all old pods before starting replacements. Even with multiple replicas, the MDMbox API and Admin UI are unavailable until the first replacement pod is ready. |
 | volumeMounts | list | `[]` |  |
 | volumes | list | `[]` |  |
