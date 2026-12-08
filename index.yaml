@@ -410,6 +410,17 @@ entries:
   mdmbox:
   - apiVersion: v2
     appVersion: latest
+    created: "2026-12-08T07:16:15.918831185Z"
+    description: Probabilistic record matching service by Health Samurai
+    digest: 2187ddbb9c2cad150d30be5157157bf4da0002b904e3d74146d583be0292e855
+    icon: https://aidbox.github.io/helm-charts/icon.png?1712669999
+    name: mdmbox
+    type: application
+    urls:
+    - mdmbox-0.1.5.tgz
+    version: 0.1.5
+  - apiVersion: v2
+    appVersion: latest
     created: "2026-10-15T10:57:12.39496045Z"
     description: Probabilistic record matching service by Health Samurai
     digest: 85bc3bc6a93320b0d2d668b0dbfadd442fc881b82cc66df610b2e7da70767f5e
@@ -986,4 +997,4 @@ entries:
     urls:
     - termbox-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-07T06:01:59.232075939Z"
+generated: "2026-12-08T07:16:15.918932513Z"
