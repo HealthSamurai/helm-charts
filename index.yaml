@@ -3,6 +3,18 @@ entries:
   aidbox:
   - apiVersion: v2
     appVersion: edge
+    created: "2026-12-11T08:23:39.471355111Z"
+    description: Aidbox is FHIR backend platform by Health Samurai
+    digest: 32a069eec0180477c1727e4f73c7a073c192e85bf1f5ad11931d7f868872f4cc
+    home: https://www.health-samurai.io/fhir-server
+    icon: https://healthsamurai.github.io/helm-charts/aidbox.png?1766480680
+    name: aidbox
+    type: application
+    urls:
+    - aidbox-0.3.2.tgz
+    version: 0.3.2
+  - apiVersion: v2
+    appVersion: edge
     created: "2026-12-07T06:01:58.993402906Z"
     description: Aidbox is FHIR backend platform by Health Samurai
     digest: 9dba576a8abee433345b0a7d3e1a3a2b522bd8f6a4454ef1140eaa6e92584bfb
@@ -997,4 +1009,4 @@ entries:
     urls:
     - termbox-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-08T07:16:15.918932513Z"
+generated: "2026-12-11T08:23:39.47152986Z"
