@@ -71,6 +71,9 @@ spec:
           {{- with .Values.readinessProbe }}
           readinessProbe: {{- toYaml . | nindent 12 }}
           {{- end }}
+          {{- with .Values.lifecycle }}
+          lifecycle: {{- toYaml . | nindent 12 }}
+          {{- end }}
           resizePolicy:
             - resourceName: cpu
               restartPolicy: NotRequired
@@ -143,6 +146,9 @@ spec:
         {{- toYaml .Values.nodeSelector | nindent 8 }}
       {{- with .Values.priorityClassName }}
       priorityClassName: {{ . }}
+      {{- end }}
+      {{- if not (kindIs "invalid" .Values.terminationGracePeriodSeconds) }}
+      terminationGracePeriodSeconds: {{ int .Values.terminationGracePeriodSeconds }}
       {{- end }}
       securityContext:
         {{- toYaml .Values.podSecurityContext | nindent 8 }}

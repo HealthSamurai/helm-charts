@@ -51,4 +51,19 @@ verticalPodAutoscaler:
   maxAllowed: {memory: 8Gi}
 ```
 
+## Graceful shutdown
+
+Aidbox stops accepting connections as soon as it is told to stop, but a load balancer can keep sending
+requests to a terminating pod for a few seconds while it removes the endpoint (GKE's container-native
+load balancing does this asynchronously), and those requests fail. A `preStop` sleep keeps the pod
+serving until the endpoint is gone; `terminationGracePeriodSeconds` has to cover the sleep plus Aidbox's
+own shutdown. The `sleep` action (Kubernetes 1.30+) needs no `sleep` binary in the image.
+```yaml
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 30
+terminationGracePeriodSeconds: 60
+```
+
 {{ template "chart.valuesSection" . }}

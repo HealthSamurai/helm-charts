@@ -2,7 +2,7 @@
 
 [Aidbox](https://www.health-samurai.io/docs/aidbox) is an efficient and scalable FHIR server built to handle healthcare data effectively, empowering healthcare providers and developers alike with its comprehensive platform for storing, accessing, and exchanging healthcare information in accordance with FHIR standards.
 
-![Version: 0.3.1](https://img.shields.io/badge/Version-0.3.1-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
+![Version: 0.3.2](https://img.shields.io/badge/Version-0.3.2-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
 
 ## Installation
 
@@ -50,6 +50,21 @@ verticalPodAutoscaler:
   maxAllowed: {memory: 8Gi}
 ```
 
+## Graceful shutdown
+
+Aidbox stops accepting connections as soon as it is told to stop, but a load balancer can keep sending
+requests to a terminating pod for a few seconds while it removes the endpoint (GKE's container-native
+load balancing does this asynchronously), and those requests fail. A `preStop` sleep keeps the pod
+serving until the endpoint is gone; `terminationGracePeriodSeconds` has to cover the sleep plus Aidbox's
+own shutdown. The `sleep` action (Kubernetes 1.30+) needs no `sleep` binary in the image.
+```yaml
+lifecycle:
+  preStop:
+    sleep:
+      seconds: 30
+terminationGracePeriodSeconds: 60
+```
+
 ## Values
 
 | Key | Type | Default | Description |
@@ -86,6 +101,7 @@ verticalPodAutoscaler:
 | ingress.enabled | bool | `true` |  |
 | initContainers | list | `[]` |  |
 | labels | object | `{}` | labels applied to the top-level Deployment resource. Rendered with `tpl`, so Helm templates (e.g. {{ .Release.Namespace }}) can be used. |
+| lifecycle | object | `{}` | Lifecycle hooks for the Aidbox container. Behind a load balancer, a `preStop` sleep keeps the pod serving while its endpoint is removed; see Graceful shutdown above. |
 | livenessProbe.failureThreshold | int | `10` |  |
 | livenessProbe.httpGet.path | string | `"/health"` |  |
 | livenessProbe.httpGet.port | string | `"api"` |  |
@@ -126,6 +142,7 @@ verticalPodAutoscaler:
 | startupProbe.httpGet.port | string | `"api"` |  |
 | startupProbe.initialDelaySeconds | int | `20` |  |
 | startupProbe.periodSeconds | int | `5` |  |
+| terminationGracePeriodSeconds | int | unset | Seconds a terminating pod gets to run its `preStop` hook and shut down before it is killed. When unset, the Kubernetes default (30) applies. |
 | tolerations | list | `[]` |  |
 | topologySpreadConstraints | list | `[]` | Pod topology spread constraints. When empty, pods are softly spread across zones (`topology.kubernetes.io/zone`, maxSkew 1, ScheduleAnyway) using the chart's selector labels. |
 | updateStrategy.type | string | `"RollingUpdate"` |  |

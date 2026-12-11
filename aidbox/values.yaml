@@ -97,6 +97,10 @@ startupProbe:
   periodSeconds:  5
   failureThreshold: 10
 
+# -- Lifecycle hooks for the Aidbox container. Behind a load balancer, a `preStop` sleep keeps the
+# pod serving while its endpoint is removed; see Graceful shutdown above.
+lifecycle: {}
+
 serviceMonitor:
   enabled: false
 
@@ -184,6 +188,10 @@ tolerations: []
 nodeSelector: {}
 # -- Name of an existing PriorityClass for the pod. When empty, the cluster default applies.
 priorityClassName: ""
+# -- (int) Seconds a terminating pod gets to run its `preStop` hook and shut down before it is
+# killed. When unset, the Kubernetes default (30) applies.
+# @default -- unset
+terminationGracePeriodSeconds: null
 # -- Pod topology spread constraints. When empty, pods are softly spread across
 # zones (`topology.kubernetes.io/zone`, maxSkew 1, ScheduleAnyway) using the chart's selector labels.
 topologySpreadConstraints: []
