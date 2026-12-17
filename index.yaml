@@ -242,6 +242,20 @@ entries:
     version: 0.1.12
   fhir-app-portal:
   - apiVersion: v2
+    appVersion: "2611"
+    created: "2026-12-17T09:20:55.489695714Z"
+    description: Smartbox FHIR App Portal — serves the Admin and Developer portals
+      from a single image (two ports)
+    digest: 01c9c9e293ebe246b88134c91453dd61574d97541c422fd7fbaa5e42ce71aa66
+    home: https://www.health-samurai.io
+    maintainers:
+    - name: Health Samurai
+    name: fhir-app-portal
+    type: application
+    urls:
+    - fhir-app-portal-0.2.0.tgz
+    version: 0.2.0
+  - apiVersion: v2
     appVersion: "2605"
     created: "2026-06-16T08:59:43.818671064Z"
     description: Smartbox FHIR App Portal — serves the Admin and Developer portals
@@ -387,6 +401,20 @@ entries:
     version: 0.1.0
   interop:
   - apiVersion: v2
+    appVersion: "2611"
+    created: "2026-12-17T09:20:55.736096436Z"
+    description: Smartbox ePA Interop service (CMS-0057 patient- & provider-access
+      FHIR APIs)
+    digest: 7e43952ad4e352781d3864d0e4a95f422b07be357a1fe2e07c93ba73e0562eae
+    home: https://www.health-samurai.io
+    maintainers:
+    - name: Health Samurai
+    name: interop
+    type: application
+    urls:
+    - interop-0.2.0.tgz
+    version: 0.2.0
+  - apiVersion: v2
     appVersion: "2605"
     created: "2026-06-16T08:59:44.051436728Z"
     description: Smartbox ePA Interop service (CMS-0057 patient- & provider-access
@@ -498,6 +526,44 @@ entries:
     - mpi-0.1.0.tgz
     version: 0.1.0
   payerbox:
+  - apiVersion: v2
+    appVersion: "2611"
+    created: "2026-12-17T09:20:55.997144213Z"
+    dependencies:
+    - alias: aidbox-admin
+      condition: aidbox-admin.enabled
+      name: aidbox
+      repository: https://healthsamurai.github.io/helm-charts
+      version: 0.3.2
+    - alias: aidbox-sandbox
+      condition: aidbox-sandbox.enabled
+      name: aidbox
+      repository: https://healthsamurai.github.io/helm-charts
+      version: 0.3.2
+    - condition: fhir-app-portal.enabled
+      name: fhir-app-portal
+      repository: file://../fhir-app-portal
+      version: 0.2.0
+    - condition: interop.enabled
+      name: interop
+      repository: file://../interop
+      version: 0.2.0
+    - condition: prior-auth.enabled
+      name: prior-auth
+      repository: file://../prior-auth
+      version: 0.4.0
+    description: Umbrella chart for the Smartbox payor + ePA stack — fhir-app-portal,
+      interop, prior-auth and two Aidbox instances (admin + sandbox). Bring your own
+      PostgreSQL (managed service or operator), Secrets and Gateway.
+    digest: b34c0b55a8431af169a5b77013243623ce26f6909ca58f34d017642487b347df
+    home: https://www.health-samurai.io
+    maintainers:
+    - name: Health Samurai
+    name: payerbox
+    type: application
+    urls:
+    - payerbox-0.2.0.tgz
+    version: 0.2.0
   - apiVersion: v2
     appVersion: "2605"
     created: "2026-12-17T08:21:26.522575155Z"
@@ -938,6 +1004,19 @@ entries:
     version: 0.0.1
   prior-auth:
   - apiVersion: v2
+    appVersion: "2611"
+    created: "2026-12-17T09:20:56.268377046Z"
+    description: Smartbox ePA Prior-Authorization service (Da Vinci PAS)
+    digest: a3de0c9851f9995e70123c0d79ea2af5f11a8b7dda9bb6b4d338fab5f885e616
+    home: https://www.health-samurai.io
+    maintainers:
+    - name: Health Samurai
+    name: prior-auth
+    type: application
+    urls:
+    - prior-auth-0.4.0.tgz
+    version: 0.4.0
+  - apiVersion: v2
     appVersion: "2605"
     created: "2026-10-14T06:18:46.658737596Z"
     description: Smartbox ePA Prior-Authorization service (Da Vinci PAS)
@@ -1046,4 +1125,4 @@ entries:
     urls:
     - termbox-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-17T08:21:26.522646432Z"
+generated: "2026-12-17T09:20:56.268440811Z"
