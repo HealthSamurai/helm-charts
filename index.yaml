@@ -500,6 +500,43 @@ entries:
   payerbox:
   - apiVersion: v2
     appVersion: "2605"
+    created: "2026-12-17T08:21:26.522575155Z"
+    dependencies:
+    - alias: aidbox-admin
+      condition: aidbox-admin.enabled
+      name: aidbox
+      repository: https://healthsamurai.github.io/helm-charts
+      version: 0.2.11
+    - alias: aidbox-sandbox
+      condition: aidbox-sandbox.enabled
+      name: aidbox
+      repository: https://healthsamurai.github.io/helm-charts
+      version: 0.2.11
+    - condition: fhir-app-portal.enabled
+      name: fhir-app-portal
+      repository: file://../fhir-app-portal
+      version: 0.1.0
+    - condition: interop.enabled
+      name: interop
+      repository: file://../interop
+      version: 0.1.0
+    - condition: prior-auth.enabled
+      name: prior-auth
+      repository: file://../prior-auth
+      version: 0.3.0
+    description: Umbrella chart for the Smartbox payor + ePA stack — fhir-app-portal,
+      interop, prior-auth and two Aidbox instances (admin + sandbox) backed by CloudNativePG.
+    digest: d609742eafad4130bdc902edbcc3ed9a5af9277c9e9e2e02f2a2c6958a2692b0
+    home: https://www.health-samurai.io
+    maintainers:
+    - name: Health Samurai
+    name: payerbox
+    type: application
+    urls:
+    - payerbox-0.1.10.tgz
+    version: 0.1.10
+  - apiVersion: v2
+    appVersion: "2605"
     created: "2026-12-02T04:49:06.454304692Z"
     dependencies:
     - alias: aidbox-admin
@@ -1009,4 +1046,4 @@ entries:
     urls:
     - termbox-0.1.0.tgz
     version: 0.1.0
-generated: "2026-12-11T08:23:39.47152986Z"
+generated: "2026-12-17T08:21:26.522646432Z"
