@@ -1,42 +1,58 @@
-# fhir-app-portal — Smartbox admin + developer portal (single image).
-# Ports 8095 (admin) + 8096 (developer) + 8081 backend; connects to both Aidboxes.
+# fhir-app-portal — Smartbox admin + developer portal (single image: nginx serves the two SPAs
+# on 8095 / 8096 and proxies /api to the Node backend on 8081). Connects to both Aidboxes.
+# See README.md.
 
+# -- Override the chart name used in labels.
 nameOverride: ""
+# -- Override the resource name. Defaults to the chart name (NOT release-prefixed), so the Service is `fhir-app-portal`.
 fullnameOverride: ""
+# -- Number of pods. Sessions are cookie-based and stateless, so more than one is fine.
 replicaCount: 1
 
 image:
+  # -- Image repository.
   repository: healthsamurai/fhir-app-portal
-  tag: "" # defaults to Chart.appVersion
-  digest: "" # overrides tag if set (repository@sha256:...)
+  # -- Image tag; empty = the chart's `appVersion`. Published tags are release numbers (`2610`, `2611`, …) and `edge`.
+  tag: ""
+  # -- Pin the image by digest (`sha256:…`) instead of a tag; takes precedence over `tag`.
+  digest: ""
+  # -- Image pull policy.
   pullPolicy: Always
 
-imagePullSecrets: [] # e.g. [ { name: artifact-registry-creds } ]
+# -- Pull secrets for a private registry, e.g. `[{ name: artifact-registry-creds }]`.
+imagePullSecrets: []
 
 probe:
+  # -- HTTP path used by the startup, liveness and readiness probes (admin portal port 8095).
   path: /health
+  # -- Probe scheme.
   scheme: HTTP
-  # startup gates liveness/readiness until booted (~5min max here)
+  # -- Startup probe; gates liveness/readiness until nginx and the backend are up (up to ~5 min).
   startup:
     initialDelaySeconds: 5
     periodSeconds: 10
     failureThreshold: 30
+  # -- Liveness probe.
   liveness:
     initialDelaySeconds: 30
     periodSeconds: 10
     timeoutSeconds: 5
     failureThreshold: 3
+  # -- Readiness probe.
   readiness:
     initialDelaySeconds: 10
     periodSeconds: 5
     timeoutSeconds: 3
     failureThreshold: 3
 
+# -- RollingUpdate strategy (`maxSurge` / `maxUnavailable`).
 strategy:
   maxSurge: 1
   maxUnavailable: 0
+# -- Seconds the pod gets to finish in-flight requests on shutdown.
 terminationGracePeriodSeconds: 30
 
+# -- CPU / memory requests and limits.
 resources:
   requests:
     cpu: 10m
@@ -44,6 +60,7 @@ resources:
   limits:
     memory: 512Mi
 
+# -- Container security context (non-root, no privilege escalation, all capabilities dropped).
 securityContext:
   privileged: false
   allowPrivilegeEscalation: false
@@ -52,88 +69,158 @@ securityContext:
   capabilities:
     drop: [ "ALL" ]
 
+# -- Annotations on the Deployment resource.
+deploymentAnnotations: {}
+# -- Extra pod annotations.
 podAnnotations: {}
+# -- Extra pod labels (rendered with `tpl`).
+podLabels: {}
+
+# -- Extra pod volumes, e.g. `[{ name: foo, secret: { secretName: mysecret } }]`.
+volumes: []
+# -- Extra container volumeMounts, e.g. `[{ name: foo, mountPath: /etc/foo, readOnly: true }]`.
+volumeMounts: []
 
 serviceAccount:
+  # -- Create a ServiceAccount for the pod.
   create: false
+  # -- ServiceAccount name. With `create: false` it is used as-is (empty = the namespace default).
   name: ""
+  # -- Annotations for the created ServiceAccount (e.g. Workload Identity for the MPF export bucket).
   annotations: {}
 
-# Non-secret config -> ConfigMap (envFrom). Aidbox svc names assume same namespace.
+# Non-secret configuration, rendered into a ConfigMap and loaded with envFrom. Every key is an
+# environment variable of the backend / nginx entrypoint. Aidbox Service names assume the same
+# namespace as the Aidboxes.
 config:
+  # -- Node environment; keep `production`.
   NODE_ENV: production
+  # -- Backend port inside the pod (nginx proxies /api to it); keep `8081`.
   PORTAL_BACKEND_PORT: "8081"
+  # -- `prod` or `dev`; keep `prod` outside local development.
   DEPLOYMENT_MODE: prod
+  # -- Comma-separated browser origins allowed by the backend — the two portal URLs.
   CORS_ORIGINS: "https://portal.example.com,https://portal-sandbox.example.com"
+  # -- Public URL of the admin portal (OAuth redirects, links, frontend base URL).
   ADMIN_FRONTEND_URL: "https://portal.example.com"
+  # -- Public URL of the developer portal (sandbox).
   DEVELOPER_FRONTEND_URL: "https://portal-sandbox.example.com"
+  # -- Admin Aidbox base URL as reached by the backend, in-cluster.
   AIDBOX_ADMIN_URL: "http://aidbox-admin-api"
+  # -- Sandbox Aidbox base URL as reached by the backend, in-cluster.
   AIDBOX_DEV_URL: "http://aidbox-sandbox-api"
+  # -- Public URL of the admin Aidbox, used by the backend for browser-facing OAuth URLs. Set to the same value as `ADMIN_AIDBOX_PUBLIC_URL`.
   AIDBOX_ADMIN_PUBLIC_URL: "https://aidbox.example.com"
+  # -- Public URL of the admin Aidbox, written into the admin SPA's runtime config. Set to the same value as `AIDBOX_ADMIN_PUBLIC_URL`.
   ADMIN_AIDBOX_PUBLIC_URL: "https://aidbox.example.com"
+  # -- Public URL of the sandbox Aidbox for the backend. Set to the same value as `DEVELOPER_AIDBOX_PUBLIC_URL`.
   AIDBOX_DEV_PUBLIC_URL: "https://aidbox-sandbox.example.com"
+  # -- Public URL of the sandbox Aidbox, written into the developer SPA's runtime config. Set to the same value as `AIDBOX_DEV_PUBLIC_URL`.
   DEVELOPER_AIDBOX_PUBLIC_URL: "https://aidbox-sandbox.example.com"
+  # -- Aidbox OAuth `Client` users log in with on the admin portal (authorization-code + PKCE); defined in the admin init bundle.
   AIDBOX_ADMIN_CLIENT_ID: smartbox-admin-portal
+  # -- Aidbox OAuth `Client` users log in with on the developer portal; defined in the sandbox init bundle.
   AIDBOX_DEV_CLIENT_ID: smartbox-developer-portal
+  # -- System `Client` (client_credentials) the backend uses on the admin Aidbox; its secret is `ADMIN_API_CLIENT_SECRET` in the Secret.
   ADMIN_API_CLIENT_ID: admin-api
+  # -- System `Client` (client_credentials) the backend uses on the sandbox Aidbox; its secret is `DEVELOPER_API_CLIENT_SECRET` in the Secret.
   DEVELOPER_API_CLIENT_ID: developer-api
+  # Branding. APP_NAME is the portal title; APP_LOGO / APP_FAVICON are absolute image URLs.
+  # The container writes them into the frontend runtime config (config.js) at startup.
+  # When set here they win over, and lock, the App Name / App Logo fields under
+  # Settings in the Admin UI; leave APP_LOGO empty to let admins manage the logo from the UI.
+  # -- Portal title shown in the header and browser tab.
   APP_NAME: "FHIR Access Portal"
+  # -- Header logo image URL; empty = managed from Settings in the Admin UI.
+  APP_LOGO: ""
+  # -- Favicon URL; empty = the image default.
+  APP_FAVICON: ""
 
 secrets:
-  # Existing Secret (NOT created here — see PREREQUISITES.md); defaults to <release>-secrets.
-  # Required keys: SESSION_SECRET, ADMIN_API_CLIENT_SECRET, DEVELOPER_API_CLIENT_SECRET
+  # -- Name of an EXISTING Secret loaded with envFrom — the chart never creates it. It must contain
+  # `SESSION_SECRET`, `ADMIN_API_CLIENT_SECRET` and `DEVELOPER_API_CLIENT_SECRET`.
+  # Empty = `<fullname>-secrets`, i.e. `fhir-app-portal-secrets`.
   existingSecretName: ""
 
 service:
+  # -- Service type. The Service exposes `portal` (8095) and `dev-portal` (8096).
   type: ClusterIP
+  # -- Also expose the backend port 8081, for in-cluster callers such as an MPF sync CronJob (`POST /admin/mpf/sync`).
+  exposeBackend: false
+  # -- Session affinity.
   sessionAffinity: ClientIP
+  # -- Session affinity settings.
   sessionAffinityConfig:
     clientIP:
       timeoutSeconds: 10800
 
-# Hostnames served — single source of truth for routes (via tpl) AND ingress.
+# -- Admin portal hostname — used by the `portal` route and the Ingress.
 portalHost: portal.example.com
+# -- Developer portal hostname — used by the `dev-portal` route and the Ingress.
 sandboxHost: portal-sandbox.example.com
-tlsSecretName: fhir-portal-tls # used by the nginx Ingress only
+# -- TLS Secret for both hosts; used by the nginx Ingress only (Gateway listeners carry their own TLS).
+tlsSecretName: fhir-portal-tls
 
 # Gateway API routes (default external exposure). Map of HTTPRoutes attached to an
 # EXISTING parent Gateway (parentRefs). For nginx Ingress instead, see ingress below.
 route:
   portal:
+    # -- Render the admin-portal HTTPRoute.
     enabled: true
+    # -- Route apiVersion.
     apiVersion: gateway.networking.k8s.io/v1
+    # -- Route kind.
     kind: HTTPRoute
+    # -- Route annotations (rendered with `tpl`).
     annotations: {}
+    # -- Extra route labels.
     labels: {}
+    # -- The EXISTING Gateway(s) to attach to; override `name` (and `namespace`, `sectionName`) per environment. The chart does not create the Gateway; TLS lives on its listeners.
     parentRefs:
     - name: main-gateway # override per environment
       # namespace: gateway-system
       # sectionName: https
+    # -- Hostnames served by the route (rendered with `tpl`); defaults to `portalHost`.
     hostnames:
     - '{{ .Values.portalHost }}'
+    # -- Service port the route forwards to: `portal` (8095) or `dev-portal` (8096).
     backendPortName: portal
+    # -- Matches of the main rule.
     matches:
     - path: { type: PathPrefix, value: / }
+    # -- Filters of the main rule.
     filters: []
+    # -- Rule timeouts (`request`, `backendRequest`).
     timeouts: {}
+    # -- Rule session persistence (GEP-1619).
     sessionPersistence: {}
+    # -- Extra rules prepended to the route (rendered with `tpl`).
     additionalRules: []
+    # -- Replace the backend rule with a 301 redirect to https (for a plain-http listener).
     httpsRedirect: false
   dev-portal:
+    # -- Render the developer-portal HTTPRoute.
     enabled: true
+    # -- The EXISTING Gateway(s) to attach to — normally the same as for `portal`.
     parentRefs:
     - name: main-gateway
+    # -- Hostnames served by the route; defaults to `sandboxHost`.
     hostnames:
     - '{{ .Values.sandboxHost }}'
+    # -- Service port the route forwards to.
     backendPortName: dev-portal
+    # -- Matches of the main rule.
     matches:
     - path: { type: PathPrefix, value: / }
 
 # nginx Ingress: alternative to the routes above; disabled by default.
 # Hosts + TLS are built from portalHost/sandboxHost/tlsSecretName in templates/ingress.yaml.
 ingress:
+  # -- Render an Ingress for both hosts instead of the routes (disable the routes too).
   enabled: false
+  # -- IngressClass name.
   className: nginx
+  # -- Ingress annotations; the defaults assume ingress-nginx and cert-manager.
   annotations:
     cert-manager.io/cluster-issuer: letsencrypt
     nginx.ingress.kubernetes.io/ssl-redirect: "true"

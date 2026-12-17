@@ -1,7 +1,10 @@
 # payerbox — umbrella for the Smartbox payor + ePA stack (fhir-app-portal, interop,
 # prior-auth, + admin & sandbox Aidbox), all in the release namespace.
-# Does NOT create PostgreSQL or Secrets — provision them first (CNPG, External Secrets,
-# ingress-nginx, cert-manager) and reference the existing DB service + Secrets. See PREREQUISITES.md.
+#
+# The chart creates the applications and the two Aidbox instances — never PostgreSQL, Secrets
+# or the Gateway. Bring your own: a reachable PostgreSQL (a managed service or an operator such
+# as CloudNativePG), the Secrets listed in PREREQUISITES.md, and a Gateway API Gateway (or an
+# ingress controller). See PREREQUISITES.md.
 
 # Aidbox ADMIN (production data) — fullnameOverride aidbox-admin -> service aidbox-admin-api
 aidbox-admin:
@@ -10,17 +13,35 @@ aidbox-admin:
   protocol: https
   host: aidbox.example.com
   image:
-    tag: "2605"
+    tag: "2611"
   config:
     BOX_ID: aidbox-admin
     BOX_INSTANCE_NAME: aidbox-admin
-    BOX_DB_HOST: payerbox-db-rw
+    # PostgreSQL endpoint — `payerbox-db` is a placeholder. Set the host of your instance: the
+    # private DNS name / IP of Cloud SQL, RDS or Azure Database for PostgreSQL, or the read-write
+    # Service of your operator (e.g. `payerbox-db-rw` for a CloudNativePG Cluster named
+    # payerbox-db). See PREREQUISITES.md §3.
+    BOX_DB_HOST: payerbox-db
     BOX_DB_PORT: 5432
     BOX_DB_DATABASE: portal
     BOX_FHIR_COMPLIANT_MODE: true
     BOX_FHIR_SCHEMA_VALIDATION: true
     # Store extensions in Aidbox's own shape: the portal's SearchParameters read value.code / value.Reference.id
     BOX_FHIR_CORRECT_AIDBOX_FORMAT: true
+    BOX_FHIR_SEARCH_AUTHORIZE_INLINE_REQUESTS: true
+    BOX_FHIR_SEARCH_CHAIN_SUBSELECT: true
+    BOX_FHIR_SEARCH_COMPARISONS: true
+    BOX_SEARCH_INCLUDE_CONFORMANT: true
+    BOX_FHIR_CREATEDAT_URL: https://aidbox.app/ex/createdAt
+    BOX_COMPATIBILITY_VALIDATION_JSON__SCHEMA_REGEX: "#{:fhir-datetime}"
+    # Code validation: packages loaded in the box first, then the external terminology server.
+    # Needs egress to tx.health-samurai.io; point all three at your own server to avoid it.
+    BOX_FHIR_TERMINOLOGY_ENGINE: hybrid
+    BOX_FHIR_TERMINOLOGY_ENGINE_HYBRID_EXTERNAL_TX_SERVER: https://tx.health-samurai.io/fhir
+    BOX_FHIR_TERMINOLOGY_SERVICE_BASE_URL: https://tx.health-samurai.io/fhir
+    BOX_MODULE_SDC_STRICT_ACCESS_CONTROL: true
+    # Narrows SMART patient/ scopes. The CompartmentDefinition is in the init bundle; needs Aidbox 2611+.
+    BOX_SECURITY_SMART_PATIENT_COMPARTMENT: http://smartbox.hs/CompartmentDefinition/smart-patient
     BOX_FHIR_VALIDATION_SKIP_REFERENCE: true
     BOX_SECURITY_AUDIT_LOG_ENABLED: true
     BOX_SETTINGS_MODE: read-write
@@ -31,7 +52,7 @@ aidbox-admin:
     # Non-secret value substituted into the init-bundle by the render initContainer below.
     # Override per environment.
     ADMIN_FRONTEND_URL: https://portal.example.com
-  # Secret env (DB creds, license, admin pwd, client secrets) from the infra-provisioned
+  # Secret env (DB creds, license, admin pwd, client secrets) from the pre-provisioned
   # aidbox-admin-env Secret (appended after .config, so it wins). Keep secrets OUT of .config.
   extraEnvFromSecrets:
   - aidbox-admin-env
@@ -53,7 +74,7 @@ aidbox-admin:
     image: busybox:1.36
     command: [ "/bin/sh", "-c" ]
     args:
-    - 'sed -e "s|\${ADMIN_FRONTEND_URL}|${ADMIN_FRONTEND_URL}|g" -e "s|\${ADMIN_API_CLIENT_SECRET}|${ADMIN_API_CLIENT_SECRET}|g" -e "s|\${INTEROP_APP_CLIENT_SECRET}|${INTEROP_APP_CLIENT_SECRET}|g" -e "s|\${PRIOR_AUTH_APP_CLIENT_SECRET}|${PRIOR_AUTH_APP_CLIENT_SECRET}|g" /init-bundle-src/init-bundle.json > /init-bundle/init-bundle.json'
+    - 'R=$(printf "%s" "${ADMIN_FRONTEND_URL}/admin/auth/signup?confirmPassword=true" | base64 | tr -d "\n"); sed -e "s|\${ADMIN_SIGNUP_REDIRECT}|$R|g" -e "s|\${ADMIN_FRONTEND_URL}|${ADMIN_FRONTEND_URL}|g" -e "s|\${ADMIN_API_CLIENT_SECRET}|${ADMIN_API_CLIENT_SECRET}|g" -e "s|\${INTEROP_APP_CLIENT_SECRET}|${INTEROP_APP_CLIENT_SECRET}|g" -e "s|\${PRIOR_AUTH_APP_CLIENT_SECRET}|${PRIOR_AUTH_APP_CLIENT_SECRET}|g" /init-bundle-src/init-bundle.json > /init-bundle/init-bundle.json'
     envFrom:
     - configMapRef: { name: aidbox-admin } # non-secret URLs from .config above
     env:
@@ -69,11 +90,21 @@ aidbox-admin:
     volumeMounts:
     - { name: init-bundle-src, mountPath: /init-bundle-src }
     - { name: init-bundle, mountPath: /init-bundle }
+  # Exposure: a Gateway API HTTPRoute attached to an EXISTING Gateway (the chart does not create
+  # it; TLS terminates on its listeners). Hostnames default to .host. For a classic Ingress
+  # instead, set route.main.enabled: false and ingress.enabled: true (README → Routing & TLS).
+  route:
+    main:
+      enabled: true
+      parentRefs:
+      - name: main-gateway # override per environment
+        # namespace: gateway-system
+        # sectionName: https
   ingress:
-    enabled: true
+    enabled: false
     className: nginx
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
+    annotations: {}
+      # cert-manager.io/cluster-issuer: letsencrypt
   serviceMonitor:
     enabled: false
   startupProbe:
@@ -91,18 +122,35 @@ aidbox-sandbox:
   protocol: https
   host: aidbox-sandbox.example.com
   image:
-    tag: "2605"
+    tag: "2611"
   config:
     BOX_ID: aidbox-sandbox
     BOX_INSTANCE_NAME: aidbox-sandbox
-    BOX_DB_HOST: payerbox-db-rw
+    BOX_DB_HOST: payerbox-db # same rules as aidbox-admin.config.BOX_DB_HOST
     BOX_DB_PORT: 5432
     BOX_DB_DATABASE: sandbox
     BOX_FHIR_COMPLIANT_MODE: true
     BOX_FHIR_SCHEMA_VALIDATION: true
     # Store extensions in Aidbox's own shape: the portal's SearchParameters read value.code / value.Reference.id
     BOX_FHIR_CORRECT_AIDBOX_FORMAT: true
+    BOX_FHIR_SEARCH_AUTHORIZE_INLINE_REQUESTS: true
+    BOX_FHIR_SEARCH_CHAIN_SUBSELECT: true
+    BOX_FHIR_SEARCH_COMPARISONS: true
+    BOX_SEARCH_INCLUDE_CONFORMANT: true
+    BOX_FHIR_CREATEDAT_URL: https://aidbox.app/ex/createdAt
+    BOX_COMPATIBILITY_VALIDATION_JSON__SCHEMA_REGEX: "#{:fhir-datetime}"
+    # Code validation: packages loaded in the box first, then the external terminology server.
+    # Needs egress to tx.health-samurai.io; point all three at your own server to avoid it.
+    BOX_FHIR_TERMINOLOGY_ENGINE: hybrid
+    BOX_FHIR_TERMINOLOGY_ENGINE_HYBRID_EXTERNAL_TX_SERVER: https://tx.health-samurai.io/fhir
+    BOX_FHIR_TERMINOLOGY_SERVICE_BASE_URL: https://tx.health-samurai.io/fhir
+    BOX_MODULE_SDC_STRICT_ACCESS_CONTROL: true
+    # Narrows SMART patient/ scopes. The CompartmentDefinition is in the init bundle; needs Aidbox 2611+.
+    BOX_SECURITY_SMART_PATIENT_COMPARTMENT: http://smartbox.hs/CompartmentDefinition/smart-patient
+    BOX_SECURITY_AUDIT_LOG_ENABLED: true
     BOX_SETTINGS_MODE: read-write
+    BOX_BOOTSTRAP_FHIR_PACKAGES: "hl7.fhir.r4.core#4.0.1:hl7.fhir.us.core#6.1.0"
+    BOX_FHIR_NPM_PACKAGE_REGISTRY: https://fs.get-ig.org/pkgs
     BOX_INIT_BUNDLE: file:///init-bundle/init-bundle.json
     JAVA_OPTS: "-XX:MaxRAMPercentage=75"
     # Non-secret values substituted into the init-bundle by the render initContainer below.
@@ -126,7 +174,7 @@ aidbox-sandbox:
     image: busybox:1.36
     command: [ "/bin/sh", "-c" ]
     args:
-    - 'sed -e "s|\${DEVELOPER_FRONTEND_URL}|${DEVELOPER_FRONTEND_URL}|g" -e "s|\${ADMIN_AIDBOX_PUBLIC_URL}|${ADMIN_AIDBOX_PUBLIC_URL}|g" -e "s|\${AIDBOX_ADMIN_URL}|${AIDBOX_ADMIN_URL}|g" -e "s|\${DEVELOPER_API_CLIENT_SECRET}|${DEVELOPER_API_CLIENT_SECRET}|g" /init-bundle-src/init-bundle.json > /init-bundle/init-bundle.json'
+    - 'R=$(printf "%s" "${DEVELOPER_FRONTEND_URL}/developer/auth/signup?confirmPassword=true" | base64 | tr -d "\n"); sed -e "s|\${DEVELOPER_SIGNUP_REDIRECT}|$R|g" -e "s|\${DEVELOPER_FRONTEND_URL}|${DEVELOPER_FRONTEND_URL}|g" -e "s|\${ADMIN_AIDBOX_PUBLIC_URL}|${ADMIN_AIDBOX_PUBLIC_URL}|g" -e "s|\${AIDBOX_ADMIN_URL}|${AIDBOX_ADMIN_URL}|g" -e "s|\${DEVELOPER_API_CLIENT_SECRET}|${DEVELOPER_API_CLIENT_SECRET}|g" /init-bundle-src/init-bundle.json > /init-bundle/init-bundle.json'
     envFrom:
     - configMapRef: { name: aidbox-sandbox } # non-secret URLs from .config above
     env:
@@ -136,11 +184,16 @@ aidbox-sandbox:
     volumeMounts:
     - { name: init-bundle-src, mountPath: /init-bundle-src }
     - { name: init-bundle, mountPath: /init-bundle }
+  # Same exposure rules as aidbox-admin.
+  route:
+    main:
+      enabled: true
+      parentRefs:
+      - name: main-gateway
   ingress:
-    enabled: true
+    enabled: false
     className: nginx
-    annotations:
-      cert-manager.io/cluster-issuer: letsencrypt
+    annotations: {}
   serviceMonitor:
     enabled: false
   resources:
@@ -148,6 +201,8 @@ aidbox-sandbox:
     limits: { memory: 2Gi }
 
 # App subcharts — values here override each app chart's defaults.
+# fhir-app-portal attaches its HTTPRoutes to the same Gateway as the Aidboxes
+# (route.portal.parentRefs / route.dev-portal.parentRefs, default `main-gateway`).
 fhir-app-portal:
   enabled: true
   config:
@@ -160,6 +215,8 @@ fhir-app-portal:
     ADMIN_AIDBOX_PUBLIC_URL: "https://aidbox.example.com"
     AIDBOX_DEV_PUBLIC_URL: "https://aidbox-sandbox.example.com"
     DEVELOPER_AIDBOX_PUBLIC_URL: "https://aidbox-sandbox.example.com"
+    # Branding (APP_NAME, APP_LOGO, APP_FAVICON) inherits the fhir-app-portal chart defaults;
+    # set per client here only when it differs.
 
 interop:
   enabled: true

@@ -1,10 +1,10 @@
-# Overrides for the local kind manual test (see ../MANUAL_TEST.md).
-# Ingress disabled (no controller/DNS), resources shrunk to fit a small Docker VM.
-# Secrets + CNPG are created by hand in the runbook (not by the chart).
+# Overrides for a local kind smoke test: no Gateway or ingress (use kubectl port-forward),
+# resources shrunk to fit a small Docker VM. PostgreSQL and the Secrets are created by hand
+# first (PREREQUISITES.md §2.3 option A, §3) — point aidbox-*.config.BOX_DB_HOST at it.
 
 aidbox-admin:
-  ingress:
-    enabled: false
+  route:
+    main: { enabled: false }
   config:
     JAVA_OPTS: "-XX:MaxRAMPercentage=60"
   resources:
@@ -12,8 +12,8 @@ aidbox-admin:
     limits: { memory: 1Gi }
 
 aidbox-sandbox:
-  ingress:
-    enabled: false
+  route:
+    main: { enabled: false }
   config:
     JAVA_OPTS: "-XX:MaxRAMPercentage=60"
   resources:
@@ -24,18 +24,5 @@ fhir-app-portal:
   route:
     portal: { enabled: false }
     dev-portal: { enabled: false }
-  ingress:
-    enabled: false
   resources:
     requests: { cpu: 10m, memory: 128Mi }
-    limits: { memory: 384Mi }
-
-interop:
-  resources:
-    requests: { cpu: 10m, memory: 96Mi }
-    limits: { memory: 256Mi }
-
-prior-auth:
-  resources:
-    requests: { cpu: 10m, memory: 96Mi }
-    limits: { memory: 256Mi }

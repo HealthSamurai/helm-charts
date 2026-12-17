@@ -15,7 +15,6 @@ spec:
   {{- end }}
   selector:
     {{- include "smartbox.selectorLabels" . | nindent 4 }}
-  # The backend port (8081) is intentionally not exposed by the Service.
   ports:
     - name: portal
       protocol: TCP
@@ -25,3 +24,9 @@ spec:
       protocol: TCP
       port: 8096
       targetPort: 8096
+    {{- if .Values.service.exposeBackend }}
+    - name: backend
+      protocol: TCP
+      port: 8081
+      targetPort: 8081
+    {{- end }}
