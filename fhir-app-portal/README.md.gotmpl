@@ -1,0 +1,215 @@
+{{ template "chart.header" . }}
+
+{{ template "chart.description" . }}
+
+{{ template "chart.versionBadge" . }}{{ template "chart.typeBadge" . }}{{ template "chart.appVersionBadge" . }}
+
+**fhir-app-portal** is the Smartbox web front door for a payer's CMS-0057-F APIs: the **Admin
+portal** (plan staff: app gallery and approvals, members, consent, settings, branding, MPF
+provider-directory publishing) and the **Developer portal** (third-party developers: register
+apps, sandbox access, documentation). One image runs both: nginx serves the admin SPA on
+port 8095 and the developer SPA on 8096 and proxies `/api` to a Node backend on 8081. The backend
+talks to two [Aidbox](https://www.health-samurai.io/docs/aidbox) instances — **admin**
+(production data) and **sandbox** (developer/test data) — and users log in through Aidbox
+(OAuth 2.0 authorization code + PKCE).
+
+The chart deploys one `Deployment`, its `ConfigMap`, a `ClusterIP` `Service` with the two portal
+ports, and either two Gateway API `HTTPRoute`s (default) or one `Ingress`.
+
+## How it works
+
+```
+browser ──HTTPS──▶ Gateway / Ingress ──▶ fhir-app-portal:8095 (admin)  ──/api──▶ backend:8081 ──▶ aidbox-admin-api
+                                     └─▶ fhir-app-portal:8096 (dev)                              └─▶ aidbox-sandbox-api
+browser ──HTTPS──▶ aidbox.example.com / aidbox-sandbox.example.com   (login pages, OAuth redirects)
+```
+
+- The container writes the `config.*` URLs into each SPA's runtime config at startup (no
+  rebuild per environment) and the backend reads the same variables.
+- The backend authenticates users against Aidbox with the OAuth clients
+  `AIDBOX_ADMIN_CLIENT_ID` / `AIDBOX_DEV_CLIENT_ID`, and performs system calls with the
+  client-credentials clients `ADMIN_API_CLIENT_ID` / `DEVELOPER_API_CLIENT_ID` (secrets in the
+  Secret). The sandbox Aidbox trusts admin-portal tokens through a `TokenIntrospector`, which is
+  why it needs the admin Aidbox's public URL and in-cluster URL.
+- Because `fullname` defaults to the chart name, the Service is always `fhir-app-portal`.
+
+## Prerequisites
+
+The chart creates **no** Aidbox resources, **no** Secret and **no** Gateway. Before `helm install`:
+
+**1. Two Aidbox instances** reachable from the cluster (`AIDBOX_ADMIN_URL`, `AIDBOX_DEV_URL`),
+each bootstrapped with the Smartbox init bundle: the OAuth clients, the system clients and their
+access policies, the cross-instance `TokenIntrospector`, search parameters and settings
+documents. The [`payerbox`](../payerbox) umbrella chart ships both bundles
+(`payerbox/files/aidbox-admin-init-bundle.json`, `aidbox-sandbox-init-bundle.json`) and renders
+their `${VAR}` placeholders (portal URLs, the admin Aidbox URLs, client secrets) on every Aidbox
+pod start. For a standalone install, take those two files, substitute the placeholders yourself
+and load them with `BOX_INIT_BUNDLE`. The clients the portal expects:
+
+| Aidbox | Client | Used for | Secret |
+|---|---|---|---|
+| admin | `smartbox-admin-portal` | user login on the admin portal | — (public client, PKCE) |
+| admin | `admin-api` | backend system calls (`client_credentials`) | `ADMIN_API_CLIENT_SECRET` |
+| sandbox | `smartbox-developer-portal` | user login on the developer portal | — |
+| sandbox | `developer-api` | backend system calls (`client_credentials`) | `DEVELOPER_API_CLIENT_SECRET` |
+
+**2. A Secret** in the release namespace, loaded into the pod with `envFrom`. Default name
+`fhir-app-portal-secrets` (override with `secrets.existingSecretName`). Keys:
+
+| Key | Value |
+|---|---|
+| `SESSION_SECRET` | random string signing the session cookies |
+| `ADMIN_API_CLIENT_SECRET` | secret of `Client/admin-api` on the admin Aidbox — the same value as in the admin Aidbox's own Secret |
+| `DEVELOPER_API_CLIENT_SECRET` | secret of `Client/developer-api` on the sandbox Aidbox — the same value as in the sandbox Aidbox's own Secret |
+
+```bash
+kubectl -n payerbox create secret generic fhir-app-portal-secrets \
+  --from-literal=SESSION_SECRET="$(openssl rand -hex 32)" \
+  --from-literal=ADMIN_API_CLIENT_SECRET='<secret of Client/admin-api>' \
+  --from-literal=DEVELOPER_API_CLIENT_SECRET='<secret of Client/developer-api>'
+```
+
+Create it with `kubectl`, SOPS / Sealed Secrets, External Secrets Operator or the Secrets Store
+CSI driver — the chart only needs the resulting Secret object. For the whole stack see
+[payerbox PREREQUISITES §2](../payerbox/PREREQUISITES.md#2-secrets).
+
+**3. Exposure** — a Gateway API `Gateway` with HTTPS listeners for `portalHost` and
+`sandboxHost` (default), or an ingress controller plus cert-manager / a TLS Secret
+(alternative). Details: [PREREQUISITES.md](./PREREQUISITES.md).
+
+## Installation
+
+`values.yaml` — hostnames, the URLs the portal advertises, the Gateway, optional branding:
+
+```yaml
+portalHost: portal.example.com
+sandboxHost: portal-sandbox.example.com
+route:
+  portal:     { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] }
+  dev-portal: { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] }
+config:
+  CORS_ORIGINS: "https://portal.example.com,https://portal-sandbox.example.com"
+  ADMIN_FRONTEND_URL: "https://portal.example.com"
+  DEVELOPER_FRONTEND_URL: "https://portal-sandbox.example.com"
+  AIDBOX_ADMIN_URL: "http://aidbox-admin-api"              # in-cluster
+  AIDBOX_DEV_URL: "http://aidbox-sandbox-api"              # in-cluster
+  AIDBOX_ADMIN_PUBLIC_URL: "https://aidbox.example.com"    # both admin keys: same value
+  ADMIN_AIDBOX_PUBLIC_URL: "https://aidbox.example.com"
+  AIDBOX_DEV_PUBLIC_URL: "https://aidbox-sandbox.example.com"       # both sandbox keys: same value
+  DEVELOPER_AIDBOX_PUBLIC_URL: "https://aidbox-sandbox.example.com"
+  # Optional branding (locks the matching Admin UI setting when set):
+  # APP_NAME: "Plan Central"
+  # APP_LOGO: "https://www.example.com/logo.png"
+  # APP_FAVICON: "https://www.example.com/favicon.ico"
+image:
+  tag: "2611"                                    # optional: pin a release instead of the chart's appVersion
+```
+
+```console
+helm repo add healthsamurai https://healthsamurai.github.io/helm-charts
+
+helm upgrade --install fhir-app-portal healthsamurai/fhir-app-portal \
+  --namespace payerbox \
+  --values values.yaml
+```
+
+Installing the whole stack instead? Put the same keys under `fhir-app-portal:` in the
+[`payerbox`](../payerbox) values.
+
+## Verify
+
+```bash
+kubectl -n payerbox get pods -l app=fhir-app-portal          # Running, READY 1/1
+kubectl -n payerbox get httproute                            # both routes Accepted on the Gateway
+curl -sI https://portal.example.com/health                   # 200 from nginx
+```
+
+Open `https://portal.example.com`, click **Sign in** — you should land on the admin Aidbox login
+page and come back signed in.
+
+| Symptom | Likely cause |
+|---|---|
+| `CreateContainerConfigError` | the Secret does not exist in the release namespace |
+| backend exits with `SESSION_SECRET environment variable is required in production` / `AIDBOX_DEV_URL and AIDBOX_ADMIN_URL … required` | the key is missing from the Secret / `config` |
+| login redirects to `localhost` or a wrong host | `ADMIN_FRONTEND_URL` / `*_AIDBOX_PUBLIC_URL` don't match the real hostnames, or the admin/sandbox public-URL pairs differ |
+| login page shows, but returning yields 401 | `ADMIN_API_CLIENT_SECRET` / `DEVELOPER_API_CLIENT_SECRET` differ from the Aidbox `Client` secrets |
+| browser console shows CORS errors on `/api` | `CORS_ORIGINS` doesn't list the portal origin |
+| developer-portal sign-in fails although the admin portal works | the sandbox `TokenIntrospector` points at the wrong admin Aidbox URL (payerbox: `aidbox-sandbox.config.ADMIN_AIDBOX_PUBLIC_URL` / `AIDBOX_ADMIN_URL`) |
+| `HTTPRoute` shows `Accepted: False` | `parentRefs` doesn't match the Gateway, or its listener doesn't admit routes from this namespace |
+
+## Configuration
+
+Non-secret settings go under `config.*` (one `ConfigMap`, `envFrom`); secrets into the Secret.
+
+| Variable | Set by | Meaning |
+|---|---|---|
+| `ADMIN_FRONTEND_URL`, `DEVELOPER_FRONTEND_URL` | `config` | public URLs of the two portals (redirects, links, SPA base URL) |
+| `CORS_ORIGINS` | `config` | comma-separated origins the backend accepts — the two portal URLs |
+| `AIDBOX_ADMIN_URL`, `AIDBOX_DEV_URL` | `config` | admin / sandbox Aidbox as reached by the backend, in-cluster |
+| `AIDBOX_ADMIN_PUBLIC_URL` + `ADMIN_AIDBOX_PUBLIC_URL` | `config` | public URL of the admin Aidbox — backend and admin SPA respectively; set both to the same value |
+| `AIDBOX_DEV_PUBLIC_URL` + `DEVELOPER_AIDBOX_PUBLIC_URL` | `config` | public URL of the sandbox Aidbox — backend and developer SPA; set both to the same value |
+| `AIDBOX_ADMIN_CLIENT_ID`, `AIDBOX_DEV_CLIENT_ID` | `config` | OAuth clients users log in with (`smartbox-admin-portal`, `smartbox-developer-portal`) |
+| `ADMIN_API_CLIENT_ID`, `DEVELOPER_API_CLIENT_ID` | `config` | client-credentials clients for backend system calls (`admin-api`, `developer-api`) |
+| `ADMIN_API_CLIENT_SECRET`, `DEVELOPER_API_CLIENT_SECRET` | Secret | their secrets |
+| `SESSION_SECRET` | Secret | signs the session cookies |
+| `APP_NAME`, `APP_LOGO`, `APP_FAVICON` | `config` | branding; when set they override and lock the matching Settings fields in the Admin UI |
+| `MEMBER_CONSENT_REPRESENTATIVES_ENABLED` | `config` | `true` lets authorized representatives complete the member consent forms. Off by default since 2610 |
+| `SERVICE_BASE_URLS_FILE` | `config` | path to a FHIR Bundle served as-is on `/service-base-urls`; mount it with `volumes` / `volumeMounts` |
+| `NODE_ENV`, `DEPLOYMENT_MODE`, `PORTAL_BACKEND_PORT` | `config` | keep the defaults (`production`, `prod`, `8081`). Since 2610 `DEPLOYMENT_MODE` must be `prod`, or sign-in redirects to `localhost` |
+
+### MPF provider directory
+
+Off by default. `MPF_*` variables are described in
+[MPF Pipeline](https://www.health-samurai.io/docs/payerbox/run-payerbox/provider-directory-pipeline).
+In the chart it also needs a staging volume and, for a sync CronJob, the backend port:
+
+```yaml
+config:
+  MPF_ENABLED: "true"
+  MPF_OUTPUT_DIR: /mpf-output
+service:
+  exposeBackend: true        # http://fhir-app-portal:8081/admin/mpf/sync
+volumes:
+  - { name: mpf-output, emptyDir: {} }
+volumeMounts:
+  - { name: mpf-output, mountPath: /mpf-output }
+resources:
+  requests: { cpu: 10m, memory: 256Mi, ephemeral-storage: 4Gi }
+  limits: { memory: 2Gi, ephemeral-storage: 10Gi }
+```
+
+`MPF_EXPORT_CLIENT_SECRET` goes into the Secret.
+
+## Routing & TLS
+
+**Gateway API (default).** `route.portal` and `route.dev-portal` render two `HTTPRoute`s
+(hostnames `portalHost` / `sandboxHost`, backends `portal` 8095 / `dev-portal` 8096) attached to
+the Gateway named in `parentRefs`. The chart does not create the Gateway; certificates come from
+its listeners (cloud-managed, or cert-manager's Gateway integration).
+
+**Ingress (alternative).** Disable the routes and enable the Ingress; hosts and TLS come from
+`portalHost`, `sandboxHost` and `tlsSecretName`:
+
+```yaml
+route:
+  portal: { enabled: false }
+  dev-portal: { enabled: false }
+ingress:
+  enabled: true
+  className: nginx
+  # annotations default to ingress-nginx + cert-manager (cert-manager.io/cluster-issuer: letsencrypt)
+tlsSecretName: fhir-portal-tls
+```
+
+Cluster requirements for either option are in [PREREQUISITES.md](./PREREQUISITES.md).
+
+## Upgrading
+
+- A new portal release = a new image tag (`image.tag`, or `image.digest` to pin). New releases may
+  need new init-bundle entries on the Aidboxes — the payerbox chart carries them; standalone
+  installs re-apply the bundles.
+- `helm upgrade` keeps the Secret untouched (the chart never owns it).
+- **Chart 0.2.0**: new `deploymentAnnotations`, `podLabels`, `volumes`, `volumeMounts` and
+  `service.exposeBackend`.
+
+{{ template "chart.valuesSection" . }}

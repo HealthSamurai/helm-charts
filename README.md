@@ -13,5 +13,12 @@ To get started, simply browse the collections below and follow the easy deployme
 - [PostgreSQL](./postgres)
 - [Termbox](./termbox)
 
+Smartbox / Payerbox (CMS-0057-F payer stack):
+
+- [payerbox](./payerbox) — umbrella chart: the three services below plus two Aidbox instances
+- [fhir-app-portal](./fhir-app-portal) — admin + developer portals
+- [interop](./interop) — Payer-to-Payer and Provider Access APIs
+- [prior-auth](./prior-auth) — CRD / DTR / PAS electronic prior authorization
+
 ***
 Powered by [Health Samurai](http://www.health-samurai.io) | [Aidbox](http://www.health-samurai.io/aidbox) | [Fhirbase](http://www.health-samurai.io/fhirbase)

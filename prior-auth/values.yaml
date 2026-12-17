@@ -1,48 +1,67 @@
-# prior-auth — ePA prior-authorization service. ClusterIP-internal; connects to the admin Aidbox.
+# prior-auth — Smartbox ePA prior-authorization service (Da Vinci CRD, DTR and PAS).
+# ClusterIP-internal: it registers itself as an App on the admin Aidbox at startup, and Aidbox
+# proxies the CDS Hooks and PAS operation calls to it. See README.md.
 
+# -- Override the chart name used in labels.
 nameOverride: ""
+# -- Override the resource name. Defaults to the chart name (NOT release-prefixed), so the
+# in-cluster Service stays `prior-auth` — the host that `config.PRIOR_AUTH_APP_URL` points Aidbox at.
 fullnameOverride: ""
+# -- Number of pods.
 replicaCount: 1
 
 image:
+  # -- Image repository.
   repository: healthsamurai/prior-auth
-  tag: "" # defaults to Chart.appVersion
+  # -- Image tag; empty = the chart's `appVersion`. Published tags are release numbers (`2610`, `2611`, …) and `edge`.
+  tag: ""
+  # -- Pin the image by digest (`sha256:…`) instead of a tag; takes precedence over `tag`.
   digest: ""
+  # -- Image pull policy.
   pullPolicy: Always
 
+# -- Pull secrets for a private registry, e.g. `[{ name: regcred }]`.
 imagePullSecrets: []
 
 probe:
+  # -- HTTP path used by the startup, liveness and readiness probes (port 8092).
   path: /health
+  # -- Probe scheme.
   scheme: HTTP
-  # startup gates liveness/readiness until booted (~5min max here)
+  # -- Startup probe; gates liveness/readiness until the app has registered with Aidbox. Covers the app's own 10-minute retry window.
   startup:
     initialDelaySeconds: 5
     periodSeconds: 10
-    failureThreshold: 30
+    failureThreshold: 66
+  # -- Liveness probe.
   liveness:
     initialDelaySeconds: 30
     periodSeconds: 10
     timeoutSeconds: 5
     failureThreshold: 3
+  # -- Readiness probe.
   readiness:
     initialDelaySeconds: 10
     periodSeconds: 5
     timeoutSeconds: 3
     failureThreshold: 3
 
+# -- RollingUpdate strategy (`maxSurge` / `maxUnavailable`).
 strategy:
   maxSurge: 1
   maxUnavailable: 0
+# -- Seconds the pod gets to finish in-flight requests on shutdown.
 terminationGracePeriodSeconds: 30
 
+# -- CPU / memory requests and limits.
 resources:
   requests:
     cpu: 10m
     memory: 256Mi
   limits:
-    memory: 512Mi
+    memory: 1Gi
 
+# -- Container security context (non-root, no privilege escalation, all capabilities dropped).
 securityContext:
   privileged: false
   allowPrivilegeEscalation: false
@@ -51,60 +70,96 @@ securityContext:
   capabilities:
     drop: [ "ALL" ]
 
+# -- Annotations on the Deployment resource.
 deploymentAnnotations: {}
+# -- Extra pod annotations.
 podAnnotations: {}
+# -- Extra pod labels (rendered with `tpl`).
 podLabels: {}
 
-# Extra pod volumes, e.g. [{name: foo, secret: {secretName: mysecret}}].
+# -- Extra pod volumes, e.g. `[{ name: foo, secret: { secretName: mysecret } }]`.
 volumes: []
-# Extra container volumeMounts, e.g. [{name: foo, mountPath: /etc/foo, readOnly: true}].
+# -- Extra container volumeMounts, e.g. `[{ name: foo, mountPath: /etc/foo, readOnly: true }]`.
 volumeMounts: []
 
 serviceAccount:
+  # -- Create a ServiceAccount for the pod.
   create: false
+  # -- ServiceAccount name. With `create: false` it is used as-is (empty = the namespace default).
   name: ""
+  # -- Annotations for the created ServiceAccount (e.g. Workload Identity).
   annotations: {}
 
-# Non-secret config -> ConfigMap (envFrom).
+# Non-secret configuration, rendered into a ConfigMap and loaded with envFrom. Every key is an
+# environment variable of the service; add any other variable it supports here — the CDS decision
+# service, PAS and UM settings are listed in README.md.
 config:
-  AIDBOX_URL: "http://aidbox-admin-api" # admin Aidbox, in-cluster
+  # -- Admin Aidbox base URL as reached from inside the cluster — the service calls it and registers there.
+  AIDBOX_URL: "http://aidbox-admin-api"
+  # -- Id of the Aidbox `Client` the service authenticates with (Basic auth; the secret is `AIDBOX_CLIENT_SECRET` in the Secret). Also the id of the `App` it registers.
   AIDBOX_CLIENT_ID: prior-auth-app
+  # -- Port the service listens on. Fixed to 8092 by the Service, probes and route — do not change.
   AIDBOX_APP_PORT: "8092"
+  # -- URL Aidbox calls the service back on: the in-cluster Service name (`fullname`) and port.
   PRIOR_AUTH_APP_URL: "http://prior-auth:8092/"
 
 secrets:
-  # Existing Secret (NOT created here — see PREREQUISITES.md); defaults to <release>-secrets.
-  # Required keys: AIDBOX_CLIENT_SECRET, AIDBOX_APP_SECRET (dedicated, not shared)
+  # -- Name of an EXISTING Secret loaded with envFrom — the chart never creates it. It must contain
+  # `AIDBOX_CLIENT_SECRET` and `AIDBOX_APP_SECRET` (dedicated values, not shared with other apps);
+  # optional keys such as `CDS_DECISION_SERVICE_CLIENT_SECRET` go here too.
+  # Empty = `<fullname>-secrets`, i.e. `prior-auth-secrets`.
   existingSecretName: ""
 
 service:
+  # -- Service type. The Service always exposes port 8092 as `http`.
   type: ClusterIP
+  # -- Session affinity (`ClientIP`, or null for none).
   sessionAffinity: null
 
-# Gateway API routes. prior-auth is ClusterIP-internal by default; enable a route (with
-# parentRefs + hostnames) only to expose it via a Gateway. "main" key = no name suffix.
+# Gateway API routes. prior-auth is ClusterIP-internal by default (EHRs call CDS Hooks and PAS
+# through Aidbox); enable a route only to expose it directly. The "main" key renders without a
+# name suffix.
 route:
   main:
+    # -- Render an HTTPRoute for this entry.
     enabled: false
+    # -- Route apiVersion.
     apiVersion: gateway.networking.k8s.io/v1
+    # -- Route kind.
     kind: HTTPRoute
+    # -- Route annotations (rendered with `tpl`).
     annotations: {}
+    # -- Extra route labels.
     labels: {}
+    # -- The EXISTING Gateway(s) to attach to, e.g. `[{ name: main-gateway, namespace: gateway-system, sectionName: https }]`. The chart does not create the Gateway; TLS lives on its listeners.
     parentRefs: []
-    # - name: main-gateway
-    #   namespace: gateway-system
-    #   sectionName: https
+    # -- Hostnames served by the route, e.g. `[prior-auth.example.com]` (rendered with `tpl`).
     hostnames: []
-    # - prior-auth.example.com
+    # -- Service port the route forwards to; only `http` (8092) exists.
     backendPortName: http
+    # -- Matches of the main rule.
     matches:
     - path: { type: PathPrefix, value: / }
+    # -- Filters of the main rule.
     filters: []
+    # -- Rule timeouts (`request`, `backendRequest`).
     timeouts: {}
+    # -- Rule session persistence (GEP-1619).
     sessionPersistence: {}
+    # -- Extra rules prepended to the route (rendered with `tpl`).
     additionalRules: []
+    # -- Replace the backend rule with a 301 redirect to https (for a plain-http listener).
     httpsRedirect: false
 
-# nginx Ingress: alternative to the routes above; disabled by default.
+# Classic Ingress — the alternative to the route above; disabled by default.
 ingress:
+  # -- Render an Ingress (requires an ingress controller).
   enabled: false
+  # -- IngressClass name.
+  className: nginx
+  # -- Ingress annotations, e.g. `cert-manager.io/cluster-issuer: letsencrypt`.
+  annotations: {}
+  # -- Ingress rules, e.g. `[{ host: prior-auth.example.com, path: /, pathType: Prefix, servicePortName: http }]`.
+  hosts: []
+  # -- Ingress TLS, e.g. `[{ hosts: [prior-auth.example.com], secretName: prior-auth-tls }]`.
+  tls: []

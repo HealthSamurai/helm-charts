@@ -1,38 +1,104 @@
 # payerbox — cluster prerequisites
 
 The `payerbox` umbrella (and the standalone `fhir-app-portal` / `interop` / `prior-auth`
-charts) deploy **only the applications and the two Aidbox instances**. By design they do
-**not** create the database or any Secrets — those are infrastructure concerns that vary
-per cloud/customer and need far more configuration than a Helm chart should own (backups,
-WAL archiving, replication, snapshot classes, secret stores, key conventions…).
+charts) deploy **the applications and the two Aidbox instances**. Everything around them is
+yours to choose, because it differs per cloud and per customer:
 
-Provision the following in your cluster **before** installing the charts, in this order:
+| | What the chart does | What you bring |
+|---|---|---|
+| **PostgreSQL** | Nothing. | A reachable PostgreSQL with two databases — a managed service or an operator you already run. [§3](#3-postgresql) |
+| **Secrets** | Nothing. The pods read pre-existing Secrets by name (`envFrom`). | 5 Secrets with 21 keys, created with whatever you use — `kubectl`, SOPS / Sealed Secrets in Git, External Secrets Operator, Secrets Store CSI driver. [§2](#2-secrets) |
+| **Exposure / TLS** | `HTTPRoute`s (default) or `Ingress` objects for the portal and both Aidboxes. | A Gateway API implementation and a `Gateway` with TLS listeners — or an ingress controller. [§1](#1-cluster-requirements) |
 
-1. [Operators & controllers](#1-operators--controllers)
-2. [Secrets](#2-secrets) — **6 Secrets, 23 keys, all required**
-3. [PostgreSQL](#3-postgresql-cloudnativepg)
+**No specific operator is required.** CloudNativePG and External Secrets Operator appear below
+as *examples* of satisfying §3 and §2, not as prerequisites.
+
+Order of work: [§1 cluster](#1-cluster-requirements) → [§2 Secrets](#2-secrets) →
+[§3 PostgreSQL](#3-postgresql) → `helm install` ([README](./README.md)).
 
 ---
 
-## 1. Operators & controllers
+## 1. Cluster requirements
 
-| Component | Why | Notes |
-|-----------|-----|-------|
-| **CloudNativePG operator** | PostgreSQL for both Aidboxes | provides the `Cluster` CRD; see §3 |
-| **External Secrets Operator** + a `ClusterSecretStore` | sync Secrets from your secret manager (GCP Secret Manager / Azure Key Vault / AWS SM) | see §2 |
-| **ingress-nginx** (or your ingress controller) | portal + Aidbox ingress | `ingressClassName` is a chart value |
-| **cert-manager** + a `ClusterIssuer` (e.g. `letsencrypt`) | TLS for the ingresses | referenced via ingress annotations |
-| Prometheus / kube-prometheus-stack | Aidbox metrics (optional) | `serviceMonitor`/`PodMonitor` |
+### Exposure — Gateway API (default)
+
+The portal (`fhir-app-portal`) and both Aidboxes publish `HTTPRoute`s. They attach to a
+`Gateway` **that already exists** — the chart does not create it, and TLS terminates on the
+Gateway's listeners, not in the chart.
+
+| You need | Notes |
+|---|---|
+| **Gateway API CRDs** | GKE installs them when its Gateway API is enabled; check with `kubectl get crd httproutes.gateway.networking.k8s.io`. Otherwise `kubectl apply -f https://github.com/kubernetes-sigs/gateway-api/releases/download/v1.2.0/standard-install.yaml` — pin a version you have validated. |
+| **A Gateway controller** | Cloud: GKE Gateway controller, Azure Application Gateway for Containers, AWS Load Balancer Controller. Self-managed: Envoy Gateway, Istio, Cilium, NGINX Gateway Fabric, Traefik. |
+| **A `Gateway`** with an HTTPS listener covering the four hostnames (`aidbox.…`, `aidbox-sandbox.…`, `portal.…`, `portal-sandbox.…`) | Certificates: cloud-managed certificates, or cert-manager's Gateway API integration (`cert-manager.io/cluster-issuer` annotation on the `Gateway`). If the Gateway lives in another namespace, its listener must admit routes from the release namespace (`allowedRoutes.namespaces`). |
+
+Point the routes at it in `values.yaml` — all four routes share the same placeholder parent:
+
+```yaml
+aidbox-admin:
+  route: { main: { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] } }
+aidbox-sandbox:
+  route: { main: { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] } }
+fhir-app-portal:
+  route:
+    portal:     { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] }
+    dev-portal: { parentRefs: [ { name: main-gateway, namespace: gateway-system } ] }
+```
+
+Hostnames come from `aidbox-*.host` and `fhir-app-portal.portalHost` / `.sandboxHost`.
+`interop` and `prior-auth` are ClusterIP-internal by default; each has its own `route.main` /
+`ingress` if you need to expose it.
+
+### Exposure — Ingress (alternative)
+
+Any ingress controller works (ingress-nginx, a cloud ingress, …). Switch each component:
+
+```yaml
+aidbox-admin:
+  route: { main: { enabled: false } }
+  ingress:
+    enabled: true
+    className: nginx
+    annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+aidbox-sandbox:
+  route: { main: { enabled: false } }
+  ingress:
+    enabled: true
+    className: nginx
+    annotations: { cert-manager.io/cluster-issuer: letsencrypt }
+fhir-app-portal:
+  route: { portal: { enabled: false }, dev-portal: { enabled: false } }
+  ingress: { enabled: true, className: nginx }
+  tlsSecretName: fhir-portal-tls
+```
+
+TLS for Ingress comes from cert-manager + a `ClusterIssuer` (as above) or from TLS Secrets you
+create yourself (`aidbox-admin-tls`, `aidbox-sandbox-tls`, and `fhir-app-portal.tlsSecretName`).
+
+### Egress
+
+| Host | Used for |
+|---|---|
+| `fs.get-ig.org` | FHIR packages, on the first boot against an empty database |
+| `storage.googleapis.com` | five FHIR fix packages in the admin init bundle, at every start of the admin Aidbox |
+| `tx.health-samurai.io` | code validation by both Aidboxes, also during start-up; replace with your own server in `aidbox-*.config.BOX_FHIR_TERMINOLOGY_*` |
+
+### Optional
+
+| Component | Why | Chart hook |
+|-----------|-----|------------|
+| Prometheus / kube-prometheus-stack | Aidbox metrics | `aidbox-*.serviceMonitor.enabled` |
+| A second Aidbox replica | Availability | `aidbox-*.replicaCount: 2`, plus `BOX_SECURITY_AUTH_KEYS_SECRET`, `BOX_SECURITY_AUTH_KEYS_PRIVATE` and `BOX_SECURITY_AUTH_KEYS_PUBLIC` (RSA key pair) in `aidbox-*-env`, so every replica signs and accepts the same tokens |
 
 ---
 
 ## 2. Secrets
 
-### How to read this section
+### What the charts need
 
 A Kubernetes **Secret** is a named object that holds several **keys**. The charts load every key
-of a Secret into the pod as an environment variable (`envFrom`). So you need to create **6
-Secrets**, and **each one must contain every key listed for it — 23 keys in total**. A Secret
+of a Secret into the pod as an environment variable (`envFrom`). So you need to create **5
+Secrets**, and **each one must contain every key listed for it — 21 keys in total**. A Secret
 with the right name but missing keys is not enough.
 
 ```
@@ -40,6 +106,10 @@ prior-auth-secrets            ← Secret: a Kubernetes object, its name is what 
 ├── AIDBOX_CLIENT_SECRET      ← key: becomes an env var in the prior-auth pod — required
 └── AIDBOX_APP_SECRET         ← key: becomes an env var in the prior-auth pod — required
 ```
+
+One more Secret, `payerbox-db-credentials`, is needed **only** if your PostgreSQL operator reads
+it (the CloudNativePG example in [§3](#3-postgresql) does). A managed service gets its
+credentials on the server side and needs no extra Secret.
 
 All Secrets live in the **release namespace** (e.g. `payerbox`) and must exist **before**
 `helm install`. If something is missing:
@@ -52,22 +122,21 @@ All Secrets live in the **release namespace** (e.g. `payerbox`) and must exist *
   [README → Step 2](./README.md#step-2--create-the-secrets) before installing.
 
 The steps: **[2.1](#21-generate-the-values)** prepare the 15 values →
-**[2.2](#22-secret-reference-all-23-keys)** know where each one goes → create the Secrets with
-External Secrets Operator on **[GCP](#23-option-a--gcp-secret-manager)** or
-**[Azure](#24-option-b--azure-key-vault)** ([2.5](#25-the-externalsecrets-same-for-every-cloud)),
-or with **[plain `kubectl`](#26-option-c--plain-kubectl-dev--test-only)**.
+**[2.2](#22-secret-reference-all-21-keys)** know where each one goes →
+**[2.3](#23-create-the-secrets--pick-one-way)** create the Secrets with the tool you prefer →
+**[2.4](#24-verify)** verify.
 
 ### 2.1 Generate the values
 
 There are **15 distinct values**. Some of them go into more than one Secret and **must be
 identical** everywhere they appear — that's how the apps authenticate to Aidbox and Aidbox to
-PostgreSQL. Store each value once in your secret manager (the "Remote key" column is the name
-the examples below use) and let every Secret read it from there.
+PostgreSQL. If you use a secret manager, store each value once (the "Remote key" column is the
+name the External Secrets examples use) and let every Secret read it from there.
 
 | # | Value | How to get it | Remote key | Goes into (`Secret` → key) |
 |---|-------|---------------|------------|----------------------------|
-| 1 | DB username | the literal string `aidbox` | `payerbox-db-username` | `payerbox-db-credentials` → `username`<br>`aidbox-admin-env` → `BOX_DB_USER`<br>`aidbox-sandbox-env` → `BOX_DB_USER` |
-| 2 | DB password | generate | `payerbox-db-password` | `payerbox-db-credentials` → `password`<br>`aidbox-admin-env` → `BOX_DB_PASSWORD`<br>`aidbox-sandbox-env` → `BOX_DB_PASSWORD` |
+| 1 | DB username | the literal string `aidbox` | `payerbox-db-username` | `aidbox-admin-env` → `BOX_DB_USER`<br>`aidbox-sandbox-env` → `BOX_DB_USER`<br>*(CloudNativePG only)* `payerbox-db-credentials` → `username` |
+| 2 | DB password | generate | `payerbox-db-password` | `aidbox-admin-env` → `BOX_DB_PASSWORD`<br>`aidbox-sandbox-env` → `BOX_DB_PASSWORD`<br>*(CloudNativePG only)* `payerbox-db-credentials` → `password` |
 | 3 | Admin Aidbox license | issued by Health Samurai | `aidbox-admin-license` | `aidbox-admin-env` → `BOX_LICENSE` |
 | 4 | Sandbox Aidbox license | issued by Health Samurai | `aidbox-sandbox-license` | `aidbox-sandbox-env` → `BOX_LICENSE` |
 | 5 | Admin Aidbox `admin` user password | generate | `aidbox-admin-admin-password` | `aidbox-admin-env` → `BOX_ADMIN_PASSWORD` |
@@ -83,19 +152,18 @@ the examples below use) and let every Secret read it from there.
 | 15 | Prior-auth app secret | generate | `prior-auth-app-secret` | `prior-auth-secrets` → `AIDBOX_APP_SECRET` |
 
 "Generate" means any long random string, e.g. `openssl rand -hex 32`. The two app secrets (13,
-15) are dedicated to each app — don't reuse the portal's or each other's.
+15) are dedicated to each app — don't reuse the portal's or each other's. With a managed
+PostgreSQL, #1/#2 are the role you create on the server ([§3, option A](#option-a--managed-service)).
 
 The remote key names use only lowercase letters, digits and hyphens, so the same names are valid
 in GCP Secret Manager, Azure Key Vault and AWS Secrets Manager.
 
-### 2.2 Secret reference: all 23 keys
+### 2.2 Secret reference: all 21 keys
 
 Every row is required. The "Value" column points back to the table above.
 
 | Secret | Key | Value | Consumed by |
 |--------|-----|-------|-------------|
-| `payerbox-db-credentials` (type `kubernetes.io/basic-auth`) | `username` | #1 (`aidbox`) | CNPG `Cluster` (§3) |
-| | `password` | #2 | |
 | `aidbox-admin-env` | `BOX_LICENSE` | #3 | admin Aidbox |
 | | `BOX_ADMIN_PASSWORD` | #5 | |
 | | `BOX_ROOT_CLIENT_SECRET` | #7 | |
@@ -118,22 +186,115 @@ Every row is required. The "Value" column points back to the table above.
 | `prior-auth-secrets` | `AIDBOX_CLIENT_SECRET` | #14 | prior-auth |
 | | `AIDBOX_APP_SECRET` | #15 | |
 
+**Database Secret — only if your §3 option reads it:**
+
+| Database option | Secret | Keys |
+|---|---|---|
+| CloudNativePG example | `payerbox-db-credentials` (type `kubernetes.io/basic-auth`) | `username` = #1, `password` = #2 |
+| Managed service / other operator | none — the role is created on the server with #1/#2 | |
+
 The Secret names are the chart defaults. To use other names, override
 `aidbox-admin.extraEnvFromSecrets`, `aidbox-sandbox.extraEnvFromSecrets` and
 `<app>.secrets.existingSecretName` in `values.yaml`.
 
-### 2.3 Option A — GCP Secret Manager
+### 2.3 Create the Secrets — pick one way
 
-**1. Store the 15 values.** Define `put` for GCP, then run the [shared list](#store-the-values):
+The charts only see the resulting `Secret` objects, so any tool that produces them is fine.
+
+#### Option A — `kubectl`, or encrypted manifests in Git
+
+Create the Secrets directly. The shared values are generated once into shell variables, so the
+"must be identical" pairs from §2.1 line up automatically.
+
+```bash
+NS=payerbox
+gen() { openssl rand -hex 32; }
+DB_PASSWORD=$(gen); ADMIN_API=$(gen); DEVELOPER_API=$(gen); INTEROP_CLIENT=$(gen); PRIOR_AUTH_CLIENT=$(gen)
+
+kubectl create namespace "$NS"
+kubectl -n "$NS" create secret generic aidbox-admin-env \
+  --from-literal=BOX_LICENSE='<admin Aidbox license>' \
+  --from-literal=BOX_ADMIN_PASSWORD="$(gen)" --from-literal=BOX_ROOT_CLIENT_SECRET="$(gen)" \
+  --from-literal=BOX_DB_USER=aidbox --from-literal=BOX_DB_PASSWORD="$DB_PASSWORD" \
+  --from-literal=ADMIN_API_CLIENT_SECRET="$ADMIN_API" \
+  --from-literal=INTEROP_APP_CLIENT_SECRET="$INTEROP_CLIENT" \
+  --from-literal=PRIOR_AUTH_APP_CLIENT_SECRET="$PRIOR_AUTH_CLIENT"
+kubectl -n "$NS" create secret generic aidbox-sandbox-env \
+  --from-literal=BOX_LICENSE='<sandbox Aidbox license>' \
+  --from-literal=BOX_ADMIN_PASSWORD="$(gen)" --from-literal=BOX_ROOT_CLIENT_SECRET="$(gen)" \
+  --from-literal=BOX_DB_USER=aidbox --from-literal=BOX_DB_PASSWORD="$DB_PASSWORD" \
+  --from-literal=DEVELOPER_API_CLIENT_SECRET="$DEVELOPER_API"
+kubectl -n "$NS" create secret generic fhir-app-portal-secrets \
+  --from-literal=SESSION_SECRET="$(gen)" \
+  --from-literal=ADMIN_API_CLIENT_SECRET="$ADMIN_API" \
+  --from-literal=DEVELOPER_API_CLIENT_SECRET="$DEVELOPER_API"
+kubectl -n "$NS" create secret generic interop-secrets \
+  --from-literal=AIDBOX_CLIENT_SECRET="$INTEROP_CLIENT" --from-literal=AIDBOX_APP_SECRET="$(gen)"
+kubectl -n "$NS" create secret generic prior-auth-secrets \
+  --from-literal=AIDBOX_CLIENT_SECRET="$PRIOR_AUTH_CLIENT" --from-literal=AIDBOX_APP_SECRET="$(gen)"
+
+# Only with the CloudNativePG example from §3:
+kubectl -n "$NS" create secret generic payerbox-db-credentials --type=kubernetes.io/basic-auth \
+  --from-literal=username=aidbox --from-literal=password="$DB_PASSWORD"
+```
+
+For GitOps, keep the same Secret manifests in the repository **encrypted**: with
+[SOPS](https://github.com/getsops/sops) (Flux `spec.decryption`, Argo CD KSOPS) or with
+[Sealed Secrets](https://github.com/bitnami-labs/sealed-secrets) (`kubeseal`). Both produce
+exactly the Secret objects above; nothing in the charts changes.
+
+#### Option B — External Secrets Operator (GCP / Azure / AWS)
+
+Store the 15 values in your cloud secret manager, let the
+[External Secrets Operator](https://external-secrets.io/) read it through a `ClusterSecretStore`,
+and apply one `ExternalSecret` per Secret.
+
+**1. Store the values.** Define `put` for your cloud, then run the shared list.
+
+GCP Secret Manager:
 
 ```bash
 PROJECT=<gcp-project-id>
 put() { printf '%s' "$2" | gcloud secrets create "$1" --project "$PROJECT" --replication-policy automatic --data-file=- ; }
 ```
 
-**2. Create the `ClusterSecretStore`.** The External Secrets Operator service account needs
-GKE Workload Identity bound to a Google service account with `roles/secretmanager.secretAccessor`
-on the project.
+Azure Key Vault:
+
+```bash
+VAULT=<key-vault-name>
+put() { az keyvault secret set --vault-name "$VAULT" --name "$1" --value "$2" --output none ; }
+```
+
+AWS Secrets Manager:
+
+```bash
+put() { aws secretsmanager create-secret --name "$1" --secret-string "$2" --output text >/dev/null ; }
+```
+
+Shared list (values 3–4 are the Aidbox licenses you received; everything else is generated):
+
+```bash
+put payerbox-db-username              aidbox
+put payerbox-db-password              "$(openssl rand -hex 32)"
+put aidbox-admin-license              '<admin Aidbox license>'
+put aidbox-sandbox-license            '<sandbox Aidbox license>'
+put aidbox-admin-admin-password       "$(openssl rand -hex 32)"
+put aidbox-sandbox-admin-password     "$(openssl rand -hex 32)"
+put aidbox-admin-root-client-secret   "$(openssl rand -hex 32)"
+put aidbox-sandbox-root-client-secret "$(openssl rand -hex 32)"
+put admin-api-client-secret           "$(openssl rand -hex 32)"
+put developer-api-client-secret       "$(openssl rand -hex 32)"
+put portal-session-secret             "$(openssl rand -hex 32)"
+put interop-client-secret             "$(openssl rand -hex 32)"
+put interop-app-secret                "$(openssl rand -hex 32)"
+put prior-auth-client-secret          "$(openssl rand -hex 32)"
+put prior-auth-app-secret             "$(openssl rand -hex 32)"
+```
+
+**2. Create the `ClusterSecretStore`.**
+
+GCP — the ESO service account needs GKE Workload Identity bound to a Google service account with
+`roles/secretmanager.secretAccessor` on the project:
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -146,20 +307,8 @@ spec:
       projectID: <gcp-project-id>
 ```
 
-**3. Apply the ExternalSecrets** from [§2.5](#25-the-externalsecrets-same-for-every-cloud).
-
-### 2.4 Option B — Azure Key Vault
-
-**1. Store the 15 values.** Define `put` for Azure, then run the [shared list](#store-the-values):
-
-```bash
-VAULT=<key-vault-name>
-put() { az keyvault secret set --vault-name "$VAULT" --name "$1" --value "$2" --output none ; }
-```
-
-**2. Let External Secrets Operator read the vault** with AKS Workload Identity: a managed
-identity with the `Key Vault Secrets User` role on the vault (RBAC-mode vault), federated to the
-ESO service account.
+Azure — a managed identity with the `Key Vault Secrets User` role on the vault (RBAC-mode
+vault), federated to the ESO service account via AKS Workload Identity:
 
 ```bash
 RG=<resource-group>; AKS=<aks-cluster>
@@ -180,9 +329,7 @@ az identity federated-credential create -g "$RG" --identity-name payerbox-eso --
 ```
 
 Annotate the ESO service account with `azure.workload.identity/client-id: <CLIENT_ID>` (via the
-ESO Helm chart's `serviceAccount.annotations`).
-
-**3. Create the `ClusterSecretStore`:**
+ESO Helm chart's `serviceAccount.annotations`), then:
 
 ```yaml
 apiVersion: external-secrets.io/v1
@@ -200,56 +347,14 @@ spec:
         namespace: external-secrets   # ESO_NS from above
 ```
 
-**4. Apply the ExternalSecrets** from [§2.5](#25-the-externalsecrets-same-for-every-cloud).
+AWS — same pattern with the `aws` provider (`service: SecretsManager`, IRSA or Pod Identity for
+auth).
 
-> **AWS:** same pattern — a `ClusterSecretStore` with the `aws` provider (`service: SecretsManager`,
-> IRSA or Pod Identity for auth), `aws secretsmanager create-secret --name "$1" --secret-string "$2"`
-> as `put`, and the ExternalSecrets from §2.5 unchanged.
-
-#### Store the values
-
-Shared by GCP and Azure — run after defining `put` for your cloud. Values 3–4 are the Aidbox
-licenses you received; everything else is generated.
-
-```bash
-put payerbox-db-username              aidbox
-put payerbox-db-password              "$(openssl rand -hex 32)"
-put aidbox-admin-license              '<admin Aidbox license>'
-put aidbox-sandbox-license            '<sandbox Aidbox license>'
-put aidbox-admin-admin-password       "$(openssl rand -hex 32)"
-put aidbox-sandbox-admin-password     "$(openssl rand -hex 32)"
-put aidbox-admin-root-client-secret   "$(openssl rand -hex 32)"
-put aidbox-sandbox-root-client-secret "$(openssl rand -hex 32)"
-put admin-api-client-secret           "$(openssl rand -hex 32)"
-put developer-api-client-secret       "$(openssl rand -hex 32)"
-put portal-session-secret             "$(openssl rand -hex 32)"
-put interop-client-secret             "$(openssl rand -hex 32)"
-put interop-app-secret                "$(openssl rand -hex 32)"
-put prior-auth-client-secret          "$(openssl rand -hex 32)"
-put prior-auth-app-secret             "$(openssl rand -hex 32)"
-```
-
-### 2.5 The ExternalSecrets (same for every cloud)
-
-Apply in the release namespace. Only the `ClusterSecretStore` differs per cloud; these manifests
-don't change. Each ExternalSecret produces one Secret from §2.2 with **all** its keys.
+**3. Apply the ExternalSecrets** in the release namespace. Only the `ClusterSecretStore` differs
+per cloud; these manifests don't change. Each one produces one Secret from §2.2 with **all** its
+keys.
 
 ```yaml
-apiVersion: external-secrets.io/v1
-kind: ExternalSecret
-metadata:
-  name: payerbox-db-credentials
-spec:
-  refreshInterval: 1h
-  secretStoreRef: { kind: ClusterSecretStore, name: payerbox-secret-store }
-  target:
-    name: payerbox-db-credentials
-    creationPolicy: Owner
-    template: { type: kubernetes.io/basic-auth }
-  data:
-    - { secretKey: username, remoteRef: { key: payerbox-db-username } }   # value must be "aidbox"
-    - { secretKey: password, remoteRef: { key: payerbox-db-password } }
----
 apiVersion: external-secrets.io/v1
 kind: ExternalSecret
 metadata:
@@ -320,9 +425,25 @@ spec:
   data:
     - { secretKey: AIDBOX_CLIENT_SECRET, remoteRef: { key: prior-auth-client-secret } }
     - { secretKey: AIDBOX_APP_SECRET,    remoteRef: { key: prior-auth-app-secret } }
+---
+# Only with the CloudNativePG example from §3 (the Cluster reads this basic-auth Secret).
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: payerbox-db-credentials
+spec:
+  refreshInterval: 1h
+  secretStoreRef: { kind: ClusterSecretStore, name: payerbox-secret-store }
+  target:
+    name: payerbox-db-credentials
+    creationPolicy: Owner
+    template: { type: kubernetes.io/basic-auth }
+  data:
+    - { secretKey: username, remoteRef: { key: payerbox-db-username } }   # value must be "aidbox"
+    - { secretKey: password, remoteRef: { key: payerbox-db-password } }
 ```
 
-Then confirm all six synced — every row must show `SecretSynced` / `True`:
+Then confirm they synced — every row must show `SecretSynced` / `True`:
 
 ```bash
 kubectl -n payerbox get externalsecret
@@ -331,62 +452,73 @@ kubectl -n payerbox get externalsecret
 A row stuck in `SecretSyncedError` usually means a remote key is missing or misspelled, or the
 store can't authenticate — `kubectl -n payerbox describe externalsecret <name>` shows which.
 
-### 2.6 Option C — plain `kubectl` (dev / test only)
+#### Option C — Secrets Store CSI driver
 
-Without a secret manager, create the Secrets directly. Values live only in the cluster, so this
-is for throwaway environments.
+The [Secrets Store CSI driver](https://secrets-store-csi-driver.sigs.k8s.io/) (with the GCP,
+Azure, AWS or Vault provider) also works, in its **sync-as-Kubernetes-Secret** mode: list the
+five Secrets and their keys under `secretObjects` in one `SecretProviderClass`. The charts read
+Secrets through `envFrom`, so the plain volume mount alone is not enough, and the driver only
+creates the Secret objects while a pod mounts the volume — mount it on the Aidbox pods via
+`aidbox-*.volumes` / `aidbox-*.volumeMounts`. Expect one `CreateContainerConfigError` restart on
+the very first start while the driver materialises the Secrets.
 
-```bash
-NS=payerbox
-gen() { openssl rand -hex 32; }
-DB_PASSWORD=$(gen); ADMIN_API=$(gen); DEVELOPER_API=$(gen); INTEROP_CLIENT=$(gen); PRIOR_AUTH_CLIENT=$(gen)
+### 2.4 Verify
 
-kubectl create namespace "$NS"
-kubectl -n "$NS" create secret generic payerbox-db-credentials --type=kubernetes.io/basic-auth \
-  --from-literal=username=aidbox --from-literal=password="$DB_PASSWORD"
-kubectl -n "$NS" create secret generic aidbox-admin-env \
-  --from-literal=BOX_LICENSE='<admin Aidbox license>' \
-  --from-literal=BOX_ADMIN_PASSWORD="$(gen)" --from-literal=BOX_ROOT_CLIENT_SECRET="$(gen)" \
-  --from-literal=BOX_DB_USER=aidbox --from-literal=BOX_DB_PASSWORD="$DB_PASSWORD" \
-  --from-literal=ADMIN_API_CLIENT_SECRET="$ADMIN_API" \
-  --from-literal=INTEROP_APP_CLIENT_SECRET="$INTEROP_CLIENT" \
-  --from-literal=PRIOR_AUTH_APP_CLIENT_SECRET="$PRIOR_AUTH_CLIENT"
-kubectl -n "$NS" create secret generic aidbox-sandbox-env \
-  --from-literal=BOX_LICENSE='<sandbox Aidbox license>' \
-  --from-literal=BOX_ADMIN_PASSWORD="$(gen)" --from-literal=BOX_ROOT_CLIENT_SECRET="$(gen)" \
-  --from-literal=BOX_DB_USER=aidbox --from-literal=BOX_DB_PASSWORD="$DB_PASSWORD" \
-  --from-literal=DEVELOPER_API_CLIENT_SECRET="$DEVELOPER_API"
-kubectl -n "$NS" create secret generic fhir-app-portal-secrets \
-  --from-literal=SESSION_SECRET="$(gen)" \
-  --from-literal=ADMIN_API_CLIENT_SECRET="$ADMIN_API" \
-  --from-literal=DEVELOPER_API_CLIENT_SECRET="$DEVELOPER_API"
-kubectl -n "$NS" create secret generic interop-secrets \
-  --from-literal=AIDBOX_CLIENT_SECRET="$INTEROP_CLIENT" --from-literal=AIDBOX_APP_SECRET="$(gen)"
-kubectl -n "$NS" create secret generic prior-auth-secrets \
-  --from-literal=AIDBOX_CLIENT_SECRET="$PRIOR_AUTH_CLIENT" --from-literal=AIDBOX_APP_SECRET="$(gen)"
-```
-
-The shared values are generated once into shell variables, so the "must be identical" pairs from
-§2.1 line up automatically.
+Run the key check in [README → Step 2](./README.md#step-2--create-the-secrets): all 21 lines
+must print `ok`.
 
 ---
 
-## 3. PostgreSQL (CloudNativePG)
+## 3. PostgreSQL
 
-The charts expect a reachable Postgres with **two databases** — `portal` (admin Aidbox) and
-`sandbox` (sandbox Aidbox) — owned by a role whose credentials are also placed in the Aidbox
-Secrets (§2). The chart's default `aidbox-*.config.BOX_DB_HOST` is `payerbox-db-rw`, i.e. the
-`-rw` Service of a CNPG `Cluster` named `payerbox-db`. Override `BOX_DB_HOST`/`BOX_DB_DATABASE`
-if your naming differs.
+### What the charts need
 
-**Coupling to remember:**
-- The CNPG role password **must equal** the Aidbox `BOX_DB_PASSWORD` (§2.1, value #2). The
-  example below has CNPG read it from the `payerbox-db-credentials` Secret, so create that
-  Secret first.
-- Aidbox needs its extensions; the CNPG role may need privileges (or pre-create extensions via
-  `postInitSQL`). Note `pg_stat_statements` requires superuser — pre-create it if you want it.
+- A PostgreSQL the pods can reach at `aidbox-*.config.BOX_DB_HOST`:`BOX_DB_PORT` (the default
+  `payerbox-db` is a placeholder — always set it). Plain PostgreSQL is fine: no custom image or
+  extension pack, any currently supported major version.
+- **Two databases** — `portal` (admin Aidbox) and `sandbox` (sandbox Aidbox); the names are
+  `aidbox-*.config.BOX_DB_DATABASE`.
+- **One role that owns both**, whose credentials are in the Aidbox Secrets
+  (`BOX_DB_USER` / `BOX_DB_PASSWORD`, §2.1 values #1 and #2). Aidbox creates its schema and
+  installs the extensions it uses (`pgcrypto`, `unaccent`, `pg_trgm`) on startup. All three are
+  *trusted* extensions in PostgreSQL 13+, so the database owner can create them without superuser
+  rights — which is exactly what managed services allow.
+- Backups, high availability, monitoring and sizing are yours — the chart has no opinion.
 
-### Example `Cluster` (production-grade, GCS backups) — adapt per environment
+Pick one of the two options below and set `BOX_DB_HOST` accordingly.
+
+### Option A — managed service
+
+Cloud SQL / AlloyDB, RDS / Aurora, Azure Database for PostgreSQL (Flexible Server), or any other
+PostgreSQL you operate outside the cluster. Give it private connectivity to the cluster (private
+IP / VPC peering / Private Service Connect, in-VPC RDS, VNet integration), then create the role
+and databases once:
+
+```sql
+CREATE ROLE aidbox LOGIN PASSWORD '<value #2>';
+CREATE DATABASE portal  OWNER aidbox;
+CREATE DATABASE sandbox OWNER aidbox;
+```
+
+```yaml
+aidbox-admin:
+  config: { BOX_DB_HOST: 10.20.0.5 }          # private IP or DNS name of the instance
+aidbox-sandbox:
+  config: { BOX_DB_HOST: 10.20.0.5 }
+```
+
+No `payerbox-db-credentials` Secret is needed. If you prefer a proxy (e.g. the Cloud SQL Auth
+Proxy), run it as a sidecar via `aidbox-*.extraContainers` and keep `BOX_DB_HOST: 127.0.0.1`.
+
+### Option B — an operator in your cluster
+
+Any PostgreSQL operator works — CloudNativePG, Zalando, Crunchy, Percona, … — as long as the
+result satisfies the contract above. Set `BOX_DB_HOST` to the read-write Service it exposes.
+
+CloudNativePG example (`BOX_DB_HOST: payerbox-db-rw`). The role password **must equal** value #2;
+the example reads it from the `payerbox-db-credentials` Secret (`kubernetes.io/basic-auth`,
+keys `username` / `password` — §2.2), so create that Secret first. Adapt storage, backups and
+sizing per environment.
 
 ```yaml
 ---
@@ -396,7 +528,7 @@ metadata:
   name: payerbox-db-store
 spec:
   configuration:
-    destinationPath: gs://<your-bucket>/payerbox-postgres-backup
+    destinationPath: gs://<your-bucket>/payerbox-postgres-backup   # or s3:// / azure blob
     googleCredentials: { gkeEnvironment: true }
     data: { compression: snappy }
     wal: { compression: snappy }
@@ -430,15 +562,13 @@ spec:
     parameters:
       shared_buffers: "1GB"
       max_slot_wal_keep_size: "10GB"
-      pg_stat_statements.max: "10000"
-      pg_stat_statements.track: all
     synchronous: { method: any, number: 1, dataDurability: required, failoverQuorum: true }
   backup:
     volumeSnapshot: { className: csi-gce-pd-snapshot }
   resources:
     requests: { cpu: 200m, memory: 4Gi }
   serviceAccountTemplate:
-    metadata: { name: payerbox-db }     # Workload Identity for GCS, if used
+    metadata: { name: payerbox-db }     # Workload Identity for the bucket, if used
   storage:
     pvcTemplate:
       accessModes: [ReadWriteOnce]
@@ -455,20 +585,14 @@ spec:
   method: volumeSnapshot
   schedule: "0 0 0 * * *"
   backupOwnerReference: cluster
----
-apiVersion: monitoring.coreos.com/v1
-kind: PodMonitor
-metadata:
-  name: payerbox-db
-spec:
-  selector: { matchLabels: { cnpg.io/cluster: payerbox-db } }
-  podMetricsEndpoints: [ { port: metrics } ]
 ```
 
-> **Azure:** keep CNPG and back up to Azure Blob Storage (`azureCredentials` in the
-> `ObjectStore`, with Workload Identity), or use Azure Database for PostgreSQL – Flexible Server.
-> **AWS:** RDS/Aurora, or CNPG with S3 (`s3Credentials` + IRSA). The charts only care that
-> `BOX_DB_HOST` resolves and the two databases exist.
+```yaml
+aidbox-admin:
+  config: { BOX_DB_HOST: payerbox-db-rw }
+aidbox-sandbox:
+  config: { BOX_DB_HOST: payerbox-db-rw }
+```
 
 ---
 

@@ -60,26 +60,63 @@
     {
       "resource": {
         "resourceType": "AccessPolicy",
-        "id": "dev-backend-service-read",
-        "engine": "matcho",
-        "description": "Sandbox: any backend service (bulk-api-client) may read/search the shared synthetic dataset before approval, mirroring dev-smart-app-read (#478)",
-        "matcho": {
-          "client": {
-            "type": "bulk-api-client"
-          },
-          "operation": {
-            "id": {
-              "$one-of": [
-                "FhirRead",
-                "FhirSearch"
-              ]
+        "id": "dev-backend-service-export",
+        "engine": "complex",
+        "description": "Sandbox: any backend service (bulk-api-client) may only run FHIR Bulk Data export of the shared synthetic dataset and read or cancel its own export status (#1116)",
+        "or": [
+          {
+            "engine": "matcho",
+            "matcho": {
+              "client": {
+                "type": "bulk-api-client"
+              },
+              "request-method": "get",
+              "uri": "#^/fhir/(?:Patient/|Group/[A-Za-z0-9.-]{1,64}/)?\\$export$",
+              "query-string": "#^(?!(?:.*&)?_type=.*&_type=)(?:_type=[A-Za-z]+(?:(?:,|%2[Cc])[A-Za-z]+)*|_since=[^&;]*|_outputFormat=[^&;]*|_typeFilter=[^&;]*)(?:&(?:_type=[A-Za-z]+(?:(?:,|%2[Cc])[A-Za-z]+)*|_since=[^&;]*|_outputFormat=[^&;]*|_typeFilter=[^&;]*))*$"
             }
+          },
+          {
+            "engine": "matcho",
+            "matcho": {
+              "client": {
+                "type": "bulk-api-client"
+              },
+              "request-method": "get",
+              "uri": "#^/fhir/(?:Patient/|Group/[A-Za-z0-9.-]{1,64}/)?\\$export$",
+              "query-string": "nil?"
+            }
+          },
+          {
+            "engine": "complex",
+            "and": [
+              {
+                "engine": "matcho",
+                "matcho": {
+                  "client": {
+                    "type": "bulk-api-client"
+                  },
+                  "request-method": {
+                    "$one-of": [
+                      "get",
+                      "delete"
+                    ]
+                  },
+                  "uri": "#^/fhir/\\$export-status/[^/]+$"
+                }
+              },
+              {
+                "engine": "sql",
+                "sql": {
+                  "query": "SELECT EXISTS (SELECT 1 FROM bulkexportstatus WHERE id = {{params.bulk-export-id}} AND resource#>>'{requester,resourceType}' = 'Client' AND resource#>>'{requester,id}' = {{client.id}})"
+                }
+              }
+            ]
           }
-        }
+        ]
       },
       "request": {
         "method": "PUT",
-        "url": "AccessPolicy/dev-backend-service-read"
+        "url": "AccessPolicy/dev-backend-service-export"
       }
     },
     {
@@ -148,7 +185,9 @@
         "name": "created-by",
         "status": "active",
         "code": "created-by",
-        "base": ["Client"],
+        "base": [
+          "Client"
+        ],
         "type": "token",
         "description": "Client created-by User",
         "expression": "Client.meta.extension.where(url='http://aidbox.app/StructureDefinition/Client/created-by').value.Reference.id"
@@ -229,7 +268,9 @@
         "name": "status",
         "status": "active",
         "code": "status",
-        "base": ["Client"],
+        "base": [
+          "Client"
+        ],
         "type": "token",
         "description": "Client status (draft, review, active, rejected)",
         "expression": "Client.meta.extension.where(url='http://aidbox.app/StructureDefinition/Client/status').value.code"
@@ -244,8 +285,14 @@
         "resourceType": "Client",
         "id": "smartbox-developer-portal",
         "first_party": true,
-        "grant_types": ["code"],
-        "scope": ["openid", "profile", "email"],
+        "grant_types": [
+          "code"
+        ],
+        "scope": [
+          "openid",
+          "profile",
+          "email"
+        ],
         "auth": {
           "authorization_code": {
             "redirect_uri": "${DEVELOPER_FRONTEND_URL}/api/developer/auth/callback",
@@ -267,7 +314,9 @@
         "resourceType": "Client",
         "id": "developer-api",
         "secret": "${DEVELOPER_API_CLIENT_SECRET}",
-        "grant_types": ["client_credentials"]
+        "grant_types": [
+          "client_credentials"
+        ]
       },
       "request": {
         "method": "PUT",
@@ -332,7 +381,10 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirSearch", "FhirRead"]
+              "$one-of": [
+                "FhirSearch",
+                "FhirRead"
+              ]
             }
           }
         }
@@ -404,7 +456,10 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirSearch", "FhirRead"]
+              "$one-of": [
+                "FhirSearch",
+                "FhirRead"
+              ]
             }
           }
         },
@@ -452,7 +507,11 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirSearch", "FhirRead", "FhirDelete"]
+              "$one-of": [
+                "FhirSearch",
+                "FhirRead",
+                "FhirDelete"
+              ]
             }
           }
         },
@@ -480,7 +539,11 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirRead", "FhirUpdate", "FhirCreate"]
+              "$one-of": [
+                "FhirRead",
+                "FhirUpdate",
+                "FhirCreate"
+              ]
             }
           }
         },
@@ -512,7 +575,11 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirRead", "FhirUpdate", "FhirCreate"]
+              "$one-of": [
+                "FhirRead",
+                "FhirUpdate",
+                "FhirCreate"
+              ]
             }
           }
         },
@@ -653,7 +720,10 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirSearch", "FhirRead"]
+              "$one-of": [
+                "FhirSearch",
+                "FhirRead"
+              ]
             }
           }
         }
@@ -716,7 +786,9 @@
               },
               "operation": {
                 "id": {
-                  "$one-of": ["FhirRead"]
+                  "$one-of": [
+                    "FhirRead"
+                  ]
                 }
               }
             },
@@ -748,7 +820,7 @@
       "resource": {
         "resourceType": "NotificationTemplate",
         "subject": "Confirm your Developer Account",
-        "template": "\n<h3>Confirm your Developer Account</h3>\n<p>Hi {{params.resource.firstName}},</p>\n<p>Thank you for registering as a developer on the FHIR Access Portal.</p>\n<p><a target=\"_blank\" href=\"{{params.base-url}}/auth/signup/confirm/{{id}}?redirect_to=aHR0cDovL2xvY2FsaG9zdDo4MDgxL2RldmVsb3Blci9hdXRoL3NpZ251cD9jb25maXJtUGFzc3dvcmQ9dHJ1ZQ==\">Confirm your account</a></p>\n<p>After confirmation, you'll be able to register SMART apps and access the developer sandbox.</p>\n<p>If you didn't request this, please ignore this email.</p>"
+        "template": "\n<h3>Confirm your Developer Account</h3>\n<p>Hi {{params.resource.firstName}},</p>\n<p>Thank you for registering as a developer on the FHIR Access Portal.</p>\n<p><a target=\"_blank\" href=\"{{params.base-url}}/auth/signup/confirm/{{id}}?redirect_to=${DEVELOPER_SIGNUP_REDIRECT}\">Confirm your account</a></p>\n<p>After confirmation, you'll be able to register SMART apps and access the developer sandbox.</p>\n<p>If you didn't request this, please ignore this email.</p>"
       }
     },
     {
@@ -777,10 +849,14 @@
         "description": "Allow requests authenticated with Admin Aidbox JWT tokens",
         "engine": "json-schema",
         "schema": {
-          "required": ["jwt"],
+          "required": [
+            "jwt"
+          ],
           "properties": {
             "jwt": {
-              "required": ["iss"],
+              "required": [
+                "iss"
+              ],
               "properties": {
                 "iss": {
                   "constant": "${ADMIN_AIDBOX_PUBLIC_URL}"
@@ -842,7 +918,10 @@
           },
           "operation": {
             "id": {
-              "$one-of": ["FhirSearch", "FhirRead"]
+              "$one-of": [
+                "FhirSearch",
+                "FhirRead"
+              ]
             }
           }
         }
@@ -895,8 +974,9 @@
         ]
       },
       "request": {
-        "method": "PUT",
-        "url": "DocumentReference/smartbox-tos"
+        "method": "POST",
+        "url": "DocumentReference",
+        "ifNoneExist": "_id=smartbox-tos"
       }
     },
     {
@@ -922,8 +1002,9 @@
         ]
       },
       "request": {
-        "method": "PUT",
-        "url": "DocumentReference/smartbox-privacy"
+        "method": "POST",
+        "url": "DocumentReference",
+        "ifNoneExist": "_id=smartbox-privacy"
       }
     },
     {
@@ -1010,7 +1091,9 @@
         "name": "about",
         "status": "active",
         "code": "about",
-        "base": ["Communication"],
+        "base": [
+          "Communication"
+        ],
         "type": "reference",
         "description": "Search Communication by about reference",
         "expression": "Communication.about"
@@ -1111,9 +1194,6 @@
     },
     {
       "resource": {
-        "fhirUser": {
-          "reference": "Patient/test-pt-1"
-        },
         "roles": [
           {
             "type": "admin"
@@ -1123,6 +1203,477 @@
       "request": {
         "method": "PATCH",
         "url": "User/admin"
+      }
+    },
+    {
+      "request": {
+        "method": "DELETE",
+        "url": "AccessPolicy/dev-backend-service-read"
+      }
+    },
+    {
+      "request": {
+        "method": "PUT",
+        "url": "AccessPolicy/developer-api-oauth-state"
+      },
+      "resource": {
+        "resourceType": "AccessPolicy",
+        "id": "developer-api-oauth-state",
+        "engine": "matcho",
+        "matcho": {
+          "client": {
+            "id": "developer-api"
+          },
+          "request-method": {
+            "$one-of": [
+              "get",
+              "post",
+              "delete"
+            ]
+          },
+          "uri": "#^/Basic.*"
+        },
+        "description": "OAuth login state (PKCE) stored as Basic resources by the portal backend; without this policy the write 403s and state falls back to per-pod memory, breaking the OAuth callback when the portal runs more than one replica"
+      }
+    },
+    {
+      "resource": {
+        "resourceType": "CompartmentDefinition",
+        "id": "smartbox-smart-patient",
+        "url": "http://smartbox.hs/CompartmentDefinition/smart-patient",
+        "name": "SmartboxSmartPatient",
+        "status": "active",
+        "experimental": false,
+        "description": "Patient compartment for SMART on FHIR patient-level scopes (setting security.smart.patient-compartment). Copy of http://health-samurai.io/fhir/core/CompartmentDefinition/smart-patient with Account, AuditEvent, Group, List and Person dropped: they enumerate other members or expose the access log.",
+        "code": "Patient",
+        "search": true,
+        "resource": [
+          {
+            "code": "Account"
+          },
+          {
+            "code": "AdverseEvent",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "AllergyIntolerance",
+            "param": [
+              "patient",
+              "recorder",
+              "asserter"
+            ]
+          },
+          {
+            "code": "Appointment",
+            "param": [
+              "actor"
+            ]
+          },
+          {
+            "code": "AppointmentResponse",
+            "param": [
+              "actor"
+            ]
+          },
+          {
+            "code": "AuditEvent"
+          },
+          {
+            "code": "Basic",
+            "param": [
+              "patient",
+              "author"
+            ]
+          },
+          {
+            "code": "BodyStructure",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "CarePlan",
+            "param": [
+              "patient",
+              "performer"
+            ]
+          },
+          {
+            "code": "CareTeam",
+            "param": [
+              "patient",
+              "participant"
+            ]
+          },
+          {
+            "code": "ChargeItem",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "Claim",
+            "param": [
+              "patient",
+              "payee"
+            ]
+          },
+          {
+            "code": "ClaimResponse",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "ClinicalImpression",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "Communication",
+            "param": [
+              "subject",
+              "sender",
+              "recipient"
+            ]
+          },
+          {
+            "code": "CommunicationRequest",
+            "param": [
+              "subject",
+              "sender",
+              "recipient",
+              "requester"
+            ]
+          },
+          {
+            "code": "Composition",
+            "param": [
+              "subject",
+              "author",
+              "attester"
+            ]
+          },
+          {
+            "code": "Condition",
+            "param": [
+              "patient",
+              "asserter"
+            ]
+          },
+          {
+            "code": "Consent",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Coverage",
+            "param": [
+              "policy-holder",
+              "subscriber",
+              "beneficiary",
+              "payor"
+            ]
+          },
+          {
+            "code": "CoverageEligibilityRequest",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "CoverageEligibilityResponse",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "DetectedIssue",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Device",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "DeviceRequest",
+            "param": [
+              "subject",
+              "performer"
+            ]
+          },
+          {
+            "code": "DeviceUseStatement",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "DiagnosticReport",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "DocumentManifest",
+            "param": [
+              "subject",
+              "author",
+              "recipient"
+            ]
+          },
+          {
+            "code": "DocumentReference",
+            "param": [
+              "subject",
+              "author"
+            ]
+          },
+          {
+            "code": "Encounter",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "EnrollmentRequest",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "EpisodeOfCare",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "ExplanationOfBenefit",
+            "param": [
+              "patient",
+              "payee"
+            ]
+          },
+          {
+            "code": "FamilyMemberHistory",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Flag",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Goal",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Group"
+          },
+          {
+            "code": "ImagingStudy",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Immunization",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "ImmunizationEvaluation",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "ImmunizationRecommendation",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Invoice",
+            "param": [
+              "subject",
+              "patient",
+              "recipient"
+            ]
+          },
+          {
+            "code": "List"
+          },
+          {
+            "code": "MeasureReport",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Media",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "MedicationAdministration",
+            "param": [
+              "patient",
+              "performer",
+              "subject"
+            ]
+          },
+          {
+            "code": "MedicationDispense",
+            "param": [
+              "subject",
+              "patient",
+              "receiver"
+            ]
+          },
+          {
+            "code": "MedicationRequest",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "MedicationStatement",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "MolecularSequence",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "NutritionOrder",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "Observation",
+            "param": [
+              "subject",
+              "performer"
+            ]
+          },
+          {
+            "code": "Patient",
+            "param": [
+              "{def}",
+              "link"
+            ]
+          },
+          {
+            "code": "Person"
+          },
+          {
+            "code": "Procedure",
+            "param": [
+              "patient",
+              "performer"
+            ]
+          },
+          {
+            "code": "Provenance",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "QuestionnaireResponse",
+            "param": [
+              "subject",
+              "author"
+            ]
+          },
+          {
+            "code": "RelatedPerson",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "RequestGroup",
+            "param": [
+              "subject",
+              "participant"
+            ]
+          },
+          {
+            "code": "ResearchSubject",
+            "param": [
+              "individual"
+            ]
+          },
+          {
+            "code": "RiskAssessment",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "Schedule",
+            "param": [
+              "actor"
+            ]
+          },
+          {
+            "code": "ServiceRequest",
+            "param": [
+              "subject",
+              "performer"
+            ]
+          },
+          {
+            "code": "Specimen",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "SupplyDelivery",
+            "param": [
+              "patient"
+            ]
+          },
+          {
+            "code": "SupplyRequest",
+            "param": [
+              "subject"
+            ]
+          },
+          {
+            "code": "VisionPrescription",
+            "param": [
+              "patient"
+            ]
+          }
+        ]
+      },
+      "request": {
+        "method": "PUT",
+        "url": "CompartmentDefinition/smartbox-smart-patient"
       }
     }
   ]
