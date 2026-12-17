@@ -797,26 +797,43 @@
         "url": "AccessPolicy/dev-client-search-communication"
       },
       "resource": {
-        "engine": "matcho",
-        "matcho": {
-          "user": {
-            "roles": {
-              "$contains": {
-                "type": "developer"
+        "resourceType": "AccessPolicy",
+        "id": "dev-client-search-communication",
+        "description": "Developers can search Communication only about one Client they created",
+        "engine": "complex",
+        "and": [
+          {
+            "engine": "matcho",
+            "matcho": {
+              "user": {
+                "roles": {
+                  "$contains": {
+                    "type": "developer"
+                  }
+                }
+              },
+              "operation": {
+                "id": "FhirSearch"
+              },
+              "params": {
+                "resource/type": "Communication",
+                "about": "#^Client/[A-Za-z0-9._-]+$",
+                "_include": "nil?",
+                "_include:iterate": "nil?",
+                "_revinclude": "nil?",
+                "_revinclude:iterate": "nil?",
+                "_with": "nil?",
+                "_assoc": "nil?"
               }
             }
           },
-          "params": {
-            "resource/type": "Communication",
-            "about": "present?"
-          },
-          "operation": {
-            "id": "FhirSearch"
+          {
+            "engine": "sql",
+            "sql": {
+              "query": "select true from client\nwhere id = split_part({{params.about}}::text, '/', 2)\n  and resource @> jsonb_build_object('meta', jsonb_build_object('extension', jsonb_build_array(\n    jsonb_build_object('url', 'http://aidbox.app/StructureDefinition/Client/created-by',\n      'value', jsonb_build_object('Reference', jsonb_build_object('id', {{user.id}}::text))))))"
+            }
           }
-        },
-        "description": "Developers can search communication for certain app",
-        "id": "dev-client-search-communication",
-        "resourceType": "AccessPolicy"
+        ]
       }
     },
     {
@@ -953,26 +970,8 @@
       }
     },
     {
-      "resource": {
-        "engine": "matcho",
-        "matcho": {
-          "user": {
-            "roles": [
-              {
-                "type": "developer"
-              }
-            ]
-          },
-          "params": {
-            "resource/type": "Client"
-          }
-        },
-        "description": "Admin access to Client resources",
-        "id": "developer-role-client",
-        "resourceType": "AccessPolicy"
-      },
       "request": {
-        "method": "PUT",
+        "method": "DELETE",
         "url": "AccessPolicy/developer-role-client"
       }
     },
