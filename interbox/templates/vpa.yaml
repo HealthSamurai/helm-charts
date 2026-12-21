@@ -1,43 +1,83 @@
-{{- if .Values.verticalPodAutoscaler.enabled }}
-{{- $vpa := .Values.verticalPodAutoscaler }}
-{{- $updatePolicy := $vpa.updatePolicy | default dict }}
+{{- define "interbox.vpa" }}
+{{- $updatePolicy := .vpa.updatePolicy | default dict }}
 {{- if or (not (kindIs "string" $updatePolicy.updateMode)) (empty $updatePolicy.updateMode) }}
-{{- fail "verticalPodAutoscaler.updatePolicy.updateMode is required: Off | Initial | Recreate | InPlaceOrRecreate (quote \"Off\" — bare Off is YAML false)" }}
+{{- fail (printf "%s.updatePolicy.updateMode is required: Off | Initial | Recreate | InPlaceOrRecreate (quote \"Off\" — bare Off is YAML false)" .key) }}
+{{- end }}
+{{- $policies := list }}
+{{- range $name, $policy := .containers }}
+{{- if and $policy (kindIs "bool" $policy.mode) }}
+{{- fail (printf "%s.containers.%s.mode must be quoted: \"Off\" or \"Auto\" (bare Off is YAML false)" $.key $name) }}
+{{- end }}
+{{- if and $policy (or $policy.mode $policy.controlledResources $policy.controlledValues $policy.minAllowed $policy.maxAllowed) }}
+{{- $policies = append $policies (dict "name" $name "policy" $policy) }}
+{{- end }}
 {{- end }}
 apiVersion: autoscaling.k8s.io/v1
 kind: VerticalPodAutoscaler
 metadata:
-  name: {{ include "interbox.fullname" . }}
+  name: {{ .name }}
   labels:
-    {{- include "interbox.labels" . | nindent 4 }}
+    {{- .labels | nindent 4 }}
 spec:
   targetRef:
     apiVersion: apps/v1
     kind: Deployment
-    name: {{ include "interbox.fullname" . }}
+    name: {{ .name }}
   updatePolicy:
     updateMode: {{ $updatePolicy.updateMode | quote }}
     {{- if not (kindIs "invalid" $updatePolicy.minReplicas) }}
     minReplicas: {{ $updatePolicy.minReplicas }}
     {{- end }}
-  {{- if or $vpa.controlledResources $vpa.controlledValues $vpa.minAllowed $vpa.maxAllowed }}
+  {{- with $policies }}
   resourcePolicy:
     containerPolicies:
-      - containerName: {{ .Chart.Name }}
-        {{- with $vpa.controlledResources }}
+      {{- range . }}
+      - containerName: {{ .name }}
+        {{- with .policy.mode }}
+        mode: {{ . | quote }}
+        {{- end }}
+        {{- with .policy.controlledResources }}
         controlledResources:
           {{- toYaml . | nindent 10 }}
         {{- end }}
-        {{- with $vpa.controlledValues }}
+        {{- with .policy.controlledValues }}
         controlledValues: {{ . | quote }}
         {{- end }}
-        {{- with $vpa.minAllowed }}
+        {{- with .policy.minAllowed }}
         minAllowed:
           {{- toYaml . | nindent 10 }}
         {{- end }}
-        {{- with $vpa.maxAllowed }}
+        {{- with .policy.maxAllowed }}
         maxAllowed:
           {{- toYaml . | nindent 10 }}
         {{- end }}
+      {{- end }}
   {{- end }}
+{{- end }}
+
+{{- with .Values.verticalPodAutoscaler }}
+{{- if .enabled }}
+{{- include "interbox.vpa" (dict
+  "key" "verticalPodAutoscaler"
+  "vpa" .
+  "name" (include "interbox.fullname" $)
+  "labels" (include "interbox.labels" $)
+  "containers" (dict $.Chart.Name (pick . "controlledResources" "controlledValues" "minAllowed" "maxAllowed"))) }}
+{{- end }}
+{{- end }}
+
+{{- with .Values.workspaceService.verticalPodAutoscaler }}
+{{- if .enabled }}
+{{- $containers := pick (.containers | default dict) "workspace" }}
+{{- if include "interbox.assistantContainer" $ }}
+{{- $containers = merge $containers (pick (.containers | default dict) "assistant") }}
+{{- end }}
+---
+{{- include "interbox.vpa" (dict
+  "key" "workspaceService.verticalPodAutoscaler"
+  "vpa" .
+  "name" (printf "%s-workspace" (include "interbox.fullname" $))
+  "labels" (include "interbox.workspaceServiceLabels" $)
+  "containers" $containers) }}
+{{- end }}
 {{- end }}

@@ -98,6 +98,18 @@ workspaceService:
   podSecurityContext:
     fsGroup: 1000
     fsGroupChangePolicy: OnRootMismatch
+  verticalPodAutoscaler:
+    # -- Add a `VerticalPodAutoscaler` for the workspace service pod. The cluster needs VPA installed.
+    enabled: false
+    updatePolicy:
+      # -- `Initial` sizes a pod only when it starts. An eviction (`Recreate`, `InPlaceOrRecreate`) restarts the pod: it drops open assistant conversations, and on an `emptyDir` it loses edits nobody pushed.
+      updateMode: Initial
+      # -- Lets the updater act on the single pod; by default it skips workloads with fewer than 2 replicas. `null` keeps that default.
+      minReplicas: 1
+    # -- Policy per container, keyed `workspace` and `assistant`: `mode`, `controlledResources`, `controlledValues`, `minAllowed`, `maxAllowed`. `mode: "Off"` leaves a container out.
+    containers:
+      workspace: {}
+      assistant: {}
 
 assistant:
   # -- (bool) Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later or plain `edge`, and off for older tags and for `edge` pinned to a digest, because an image without the `assistant` command would crash-loop the pod. Set `true` for a pinned `edge` build that has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running.

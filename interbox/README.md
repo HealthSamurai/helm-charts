@@ -289,6 +289,22 @@ verticalPodAutoscaler:
   maxAllowed: {cpu: "1", memory: 4Gi}
 ```
 
+`workspaceService.verticalPodAutoscaler.enabled: true` adds one for the workspace service pod,
+with a policy for each container under `containers.workspace` and `containers.assistant`. The
+workspace container peaks during `bun install` and builds; the assistant container grows with
+every open conversation. Keep `updateMode: Initial` there too: an eviction drops open
+conversations, and on an `emptyDir` it loses edits nobody pushed. `mode: "Off"` leaves a
+container out.
+
+```yaml
+workspaceService:
+  verticalPodAutoscaler:
+    enabled: true
+    containers:
+      workspace: {maxAllowed: {memory: 4Gi}}
+      assistant: {controlledValues: RequestsOnly, maxAllowed: {memory: 2Gi}}
+```
+
 ## Replicas and rollouts
 
 Every ready replica gets traffic through the Services. With `replicaCount` above 1, a lease
@@ -556,3 +572,7 @@ route:
 | workspaceService.persistence.storageClass | string | `""` | PVC `storageClassName`. Empty = the cluster default. |
 | workspaceService.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch"}` | Pod securityContext of the workspace service, set only with `persistence.enabled`: a cloud volume starts root-owned, and `fsGroup` lets the non-root user write it. On OpenShift set the group the project allows, or `null` to drop it. |
 | workspaceService.resources | object | `{"requests":{"cpu":"100m","ephemeral-storage":"1Gi","memory":"768Mi"}}` | Resources of the workspace service pod, which runs `bun install` and the workspace build. Your keys merge with these; set one to `null` to drop it. |
+| workspaceService.verticalPodAutoscaler.containers | object | `{"assistant":{},"workspace":{}}` | Policy per container, keyed `workspace` and `assistant`: `mode`, `controlledResources`, `controlledValues`, `minAllowed`, `maxAllowed`. `mode: "Off"` leaves a container out. |
+| workspaceService.verticalPodAutoscaler.enabled | bool | `false` | Add a `VerticalPodAutoscaler` for the workspace service pod. The cluster needs VPA installed. |
+| workspaceService.verticalPodAutoscaler.updatePolicy.minReplicas | int | `1` | Lets the updater act on the single pod; by default it skips workloads with fewer than 2 replicas. `null` keeps that default. |
+| workspaceService.verticalPodAutoscaler.updatePolicy.updateMode | string | `"Initial"` | `Initial` sizes a pod only when it starts. An eviction (`Recreate`, `InPlaceOrRecreate`) restarts the pod: it drops open assistant conversations, and on an `emptyDir` it loses edits nobody pushed. |

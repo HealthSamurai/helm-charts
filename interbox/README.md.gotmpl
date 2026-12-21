@@ -289,6 +289,22 @@ verticalPodAutoscaler:
   maxAllowed: {cpu: "1", memory: 4Gi}
 ```
 
+`workspaceService.verticalPodAutoscaler.enabled: true` adds one for the workspace service pod,
+with a policy for each container under `containers.workspace` and `containers.assistant`. The
+workspace container peaks during `bun install` and builds; the assistant container grows with
+every open conversation. Keep `updateMode: Initial` there too: an eviction drops open
+conversations, and on an `emptyDir` it loses edits nobody pushed. `mode: "Off"` leaves a
+container out.
+
+```yaml
+workspaceService:
+  verticalPodAutoscaler:
+    enabled: true
+    containers:
+      workspace: {maxAllowed: {memory: 4Gi}}
+      assistant: {controlledValues: RequestsOnly, maxAllowed: {memory: 2Gi}}
+```
+
 ## Replicas and rollouts
 
 Every ready replica gets traffic through the Services. With `replicaCount` above 1, a lease
