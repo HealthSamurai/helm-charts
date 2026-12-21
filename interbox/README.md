@@ -4,7 +4,7 @@ Integration Engine for Modern Healthcare Solutions. This chart deploys the all-i
 interbox, which ingests HL7v2 over MLLP and runs the pipelines from your workspace, for
 example to deliver FHIR to Aidbox. The API and dashboard run in the same pod as the engine.
 
-![Version: 0.5.0](https://img.shields.io/badge/Version-0.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
+![Version: 0.6.0](https://img.shields.io/badge/Version-0.6.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
 
 ## Installation
 
@@ -289,6 +289,22 @@ verticalPodAutoscaler:
   maxAllowed: {cpu: "1", memory: 4Gi}
 ```
 
+`workspaceService.verticalPodAutoscaler.enabled: true` adds one for the workspace service pod,
+with a policy for each container under `containers.workspace` and `containers.assistant`. The
+workspace container peaks during `bun install` and builds; the assistant container grows with
+every open conversation. Keep `updateMode: Initial` there too: an eviction drops open
+conversations, and on an `emptyDir` it loses edits nobody pushed. `mode: "Off"` leaves a
+container out.
+
+```yaml
+workspaceService:
+  verticalPodAutoscaler:
+    enabled: true
+    containers:
+      workspace: {maxAllowed: {memory: 4Gi}}
+      assistant: {controlledValues: RequestsOnly, maxAllowed: {memory: 2Gi}}
+```
+
 ## Replicas and rollouts
 
 Every ready replica gets traffic through the Services. With `replicaCount` above 1, a lease
@@ -322,10 +338,28 @@ build and never clone or build. They reach the workspace service through
 
 The pod runs the same image with the `workspace` argument, one replica (none with
 `replicaCount: 0`) and the `Recreate` strategy. It gets the same env and secrets as the main
-pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL`, auth and, for the
-assistant, a Claude login (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`). Neither pod gets
+pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL` and auth. Neither pod gets
 Kubernetes Service variables (`enableServiceLinks: false`), so workspace code that reads
 `<NAME>_SERVICE_HOST` has to use the Service's DNS name instead.
+
+On an image tagged 2.9.0 or later the pod also runs the dashboard assistant's agent in a second
+container, `assistant`, from the same image. The agent can read that container's whole
+environment, so the container gets only what the agent's traffic needs:
+
+- the model credential: the keys of the chart's Secret that `assistant.secretKeys` lists
+  (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`)
+- `assistant.env`: model routing, proxy and CA settings, and the traffic switches
+- `assistant.extraEnvFromSecrets`
+- `INTERBOX_API_URL`, set by the chart to the workspace service on the pod's loopback
+
+Nothing from `config`, `extraEnvFromConfigMaps` or `extraEnvFromSecrets` reaches it, and
+neither do the database, git and Aidbox credentials. The checkout is mounted read-only unless
+`config.INTERBOX_WORKSPACE_ACCESS` is `apply`. If you set that variable some other way, the
+chart can't see it and the agent can't edit. The container is on for 2.9.0 or later and for plain
+`edge` with `image.pullPolicy: Always`. For `edge` pinned to a digest (`edge@sha256:…` or
+`image.digest`) or pulled `IfNotPresent`, set `assistant.enabled: true` once the image has the
+`assistant` command. On an image without it
+the container crash-loops and takes the pod out of the Service.
 
 Its checkout lives on an `emptyDir` by default, so a restart clones the branch again and loses
 edits nobody pushed. `workspaceService.persistence.enabled: true` keeps it on a ReadWriteOnce
@@ -452,6 +486,11 @@ route:
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity rules for scheduling. |
 | apiPort | int | `3001` | Port the API and dashboard listen on, in the main pods and the workspace service. The chart sets `API_PORT` from it. |
+| assistant.enabled | bool | `nil` | Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later or plain `edge` with `pullPolicy: Always`, and off for older tags and for any other `edge`, because an image without the `assistant` command would crash-loop the pod. Set `true` for an `edge` build that has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running. |
+| assistant.env | object | `{}` | Env for the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container. |
+| assistant.extraEnvFromSecrets | list | `[]` | Extra Secrets loaded into the assistant container (envFrom). The agent can read every key in them. |
+| assistant.resources | object | `{"requests":{"cpu":"50m","ephemeral-storage":"256Mi","memory":"512Mi"}}` | Resources of the assistant container, which runs one agent per open conversation. Your keys merge with these; set one to `null` to drop it. |
+| assistant.secretKeys | list | `["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN"]` | Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets as its model credential. Missing keys are skipped, and the container gets no other key from that Secret. |
 | automountServiceAccountToken | bool | `false` | Don't mount the ServiceAccount token; interbox never calls the Kubernetes API. |
 | config | object | `{"AIDBOX_URL":"http://aidbox:8080","INTERBOX_WORKSPACE_POLL_MS":"5000","MLLP_HOST":"0.0.0.0","MLLP_PORT":"2575"}` | Non-secret env → ConfigMap (envFrom). Keys are env var names; `DATABASE_URL`, `API_PORT`, `INTERBOX_INSTANCE_ID`, `INTERBOX_WEBHOOK_PORT` and `INTERBOX_WORKSPACE_CACHE` fail the render. `INTERBOX_WORKSPACE_GIT_URL` and `INTERBOX_PUBLIC_URL` are required. `MLLP_HOST` and `MLLP_PORT` feed the workspace's MLLP source. |
 | database.createDatabase | bool | `true` | The engine creates the `interbox` db on boot (`DATABASE_URL` user needs `CREATEDB`). `false` sets `INTERBOX_SKIP_ENSURE_DB`: pre-create the db yourself. |
@@ -534,3 +573,8 @@ route:
 | workspaceService.persistence.storageClass | string | `""` | PVC `storageClassName`. Empty = the cluster default. |
 | workspaceService.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch"}` | Pod securityContext of the workspace service, set only with `persistence.enabled`: a cloud volume starts root-owned, and `fsGroup` lets the non-root user write it. On OpenShift set the group the project allows, or `null` to drop it. |
 | workspaceService.resources | object | `{"requests":{"cpu":"100m","ephemeral-storage":"1Gi","memory":"768Mi"}}` | Resources of the workspace service pod, which runs `bun install` and the workspace build. Your keys merge with these; set one to `null` to drop it. |
+| workspaceService.verticalPodAutoscaler.containers.assistant | object | `{}` |  |
+| workspaceService.verticalPodAutoscaler.containers.workspace | object | `{}` |  |
+| workspaceService.verticalPodAutoscaler.enabled | bool | `false` |  |
+| workspaceService.verticalPodAutoscaler.updatePolicy.minReplicas | int | `1` |  |
+| workspaceService.verticalPodAutoscaler.updatePolicy.updateMode | string | `"Initial"` |  |

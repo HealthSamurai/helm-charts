@@ -127,6 +127,17 @@ envFrom:
   {{- end }}
 {{- end -}}
 
+{{/* "true" when the workspace service pod should run the assistant container: assistant.enabled if set, otherwise whether the image tag is 2.9.0 or later. Older images have no `assistant` command, so the container would crash-loop the pod. */}}
+{{- define "interbox.assistantContainer" -}}
+{{- $on := .Values.assistant.enabled -}}
+{{- if kindIs "invalid" $on -}}
+{{- $tag := toString (.Values.image.tag | default .Chart.AppVersion) | trimPrefix "v" -}}
+{{- $semver := and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare ">=2.9.0-0" $tag) -}}
+{{- $on = or $semver (and (eq $tag "edge") (not .Values.image.digest) (eq .Values.image.pullPolicy "Always")) -}}
+{{- end -}}
+{{- if $on }}true{{ end -}}
+{{- end -}}
+
 {{- define "interbox.podChecksums" -}}
 {{- /* Payload only: labels carry the chart version, so hashing them restarts pods on every chart bump. */}}
 checksum/config: {{ (include (print .Template.BasePath "/configmap.yaml") . | fromYaml).data | toJson | sha256sum }}

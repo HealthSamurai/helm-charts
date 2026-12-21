@@ -94,7 +94,7 @@ The keys are env var names:
 | `INTERBOX_LICENSE` | no | blank = activate via dashboard |
 | `AIDBOX_CLIENT_SECRET` | if using Aidbox | Aidbox client secret |
 | `OTEL_EXPORTER_OTLP_HEADERS` | if the collector requires authentication | URL-encoded OTLP request headers |
-| `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` | no | dashboard assistant auth |
+| `CLAUDE_CODE_OAUTH_TOKEN` / `ANTHROPIC_API_KEY` / `ANTHROPIC_AUTH_TOKEN` | no | dashboard assistant auth; the assistant container gets it through `assistant.secretKeys` |
 
 For optional metrics and traces, provide an OTLP/HTTP collector reachable from the engine
 pods. Use HTTPS outside a trusted network. The [OpenTelemetry setup](./README.md#opentelemetry)

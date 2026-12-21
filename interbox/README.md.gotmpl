@@ -289,6 +289,22 @@ verticalPodAutoscaler:
   maxAllowed: {cpu: "1", memory: 4Gi}
 ```
 
+`workspaceService.verticalPodAutoscaler.enabled: true` adds one for the workspace service pod,
+with a policy for each container under `containers.workspace` and `containers.assistant`. The
+workspace container peaks during `bun install` and builds; the assistant container grows with
+every open conversation. Keep `updateMode: Initial` there too: an eviction drops open
+conversations, and on an `emptyDir` it loses edits nobody pushed. `mode: "Off"` leaves a
+container out.
+
+```yaml
+workspaceService:
+  verticalPodAutoscaler:
+    enabled: true
+    containers:
+      workspace: {maxAllowed: {memory: 4Gi}}
+      assistant: {controlledValues: RequestsOnly, maxAllowed: {memory: 2Gi}}
+```
+
 ## Replicas and rollouts
 
 Every ready replica gets traffic through the Services. With `replicaCount` above 1, a lease
@@ -322,10 +338,28 @@ build and never clone or build. They reach the workspace service through
 
 The pod runs the same image with the `workspace` argument, one replica (none with
 `replicaCount: 0`) and the `Recreate` strategy. It gets the same env and secrets as the main
-pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL`, auth and, for the
-assistant, a Claude login (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`). Neither pod gets
+pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL` and auth. Neither pod gets
 Kubernetes Service variables (`enableServiceLinks: false`), so workspace code that reads
 `<NAME>_SERVICE_HOST` has to use the Service's DNS name instead.
+
+On an image tagged 2.9.0 or later the pod also runs the dashboard assistant's agent in a second
+container, `assistant`, from the same image. The agent can read that container's whole
+environment, so the container gets only what the agent's traffic needs:
+
+- the model credential: the keys of the chart's Secret that `assistant.secretKeys` lists
+  (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`)
+- `assistant.env`: model routing, proxy and CA settings, and the traffic switches
+- `assistant.extraEnvFromSecrets`
+- `INTERBOX_API_URL`, set by the chart to the workspace service on the pod's loopback
+
+Nothing from `config`, `extraEnvFromConfigMaps` or `extraEnvFromSecrets` reaches it, and
+neither do the database, git and Aidbox credentials. The checkout is mounted read-only unless
+`config.INTERBOX_WORKSPACE_ACCESS` is `apply`. If you set that variable some other way, the
+chart can't see it and the agent can't edit. The container is on for 2.9.0 or later and for plain
+`edge` with `image.pullPolicy: Always`. For `edge` pinned to a digest (`edge@sha256:…` or
+`image.digest`) or pulled `IfNotPresent`, set `assistant.enabled: true` once the image has the
+`assistant` command. On an image without it
+the container crash-loops and takes the pod out of the Service.
 
 Its checkout lives on an `emptyDir` by default, so a restart clones the branch again and loses
 edits nobody pushed. `workspaceService.persistence.enabled: true` keeps it on a ReadWriteOnce
