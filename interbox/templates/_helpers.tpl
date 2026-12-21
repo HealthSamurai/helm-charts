@@ -127,7 +127,7 @@ envFrom:
   {{- end }}
 {{- end -}}
 
-{{/* "true" when the workspace service pod runs the assistant container: assistant.enabled, or when that is empty an image tagged 2.9.0 or later. An older image has no `assistant` command and would crash-loop the pod. */}}
+{{/* "true" when the workspace service pod should run the assistant container: assistant.enabled if set, otherwise whether the image tag is 2.9.0 or later. Older images have no `assistant` command, so the container would crash-loop the pod. */}}
 {{- define "interbox.assistantContainer" -}}
 {{- $on := .Values.assistant.enabled -}}
 {{- if kindIs "invalid" $on -}}

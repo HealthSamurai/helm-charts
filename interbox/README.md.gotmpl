@@ -336,11 +336,12 @@ environment, so the container gets only what the agent's traffic needs:
 - `assistant.extraEnvFromSecrets`
 - `INTERBOX_API_URL`, set by the chart to the workspace service on the pod's loopback
 
-`config`, `extraEnvFromConfigMaps` and `extraEnvFromSecrets` do not reach it, nor do the
-database, git and Aidbox credentials. It mounts the checkout read-only unless
-`config.INTERBOX_WORKSPACE_ACCESS` is `apply`; with that value set elsewhere, the agent cannot edit.
-For `edge` or a digest, set `assistant.enabled: true` once the image has the `assistant`
-command; an image without it crash-loops the container and takes the pod out of the Service.
+Nothing from `config`, `extraEnvFromConfigMaps` or `extraEnvFromSecrets` reaches it, and
+neither do the database, git and Aidbox credentials. The checkout is mounted read-only unless
+`config.INTERBOX_WORKSPACE_ACCESS` is `apply`. If you set that variable some other way, the
+chart can't see it and the agent can't edit. For `edge` or a digest, set
+`assistant.enabled: true` once the image has the `assistant` command. On an image without it
+the container crash-loops and takes the pod out of the Service.
 
 Its checkout lives on an `emptyDir` by default, so a restart clones the branch again and loses
 edits nobody pushed. `workspaceService.persistence.enabled: true` keeps it on a ReadWriteOnce

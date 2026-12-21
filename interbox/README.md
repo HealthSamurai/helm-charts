@@ -336,11 +336,12 @@ environment, so the container gets only what the agent's traffic needs:
 - `assistant.extraEnvFromSecrets`
 - `INTERBOX_API_URL`, set by the chart to the workspace service on the pod's loopback
 
-`config`, `extraEnvFromConfigMaps` and `extraEnvFromSecrets` do not reach it, nor do the
-database, git and Aidbox credentials. It mounts the checkout read-only unless
-`config.INTERBOX_WORKSPACE_ACCESS` is `apply`; with that value set elsewhere, the agent cannot edit.
-For `edge` or a digest, set `assistant.enabled: true` once the image has the `assistant`
-command; an image without it crash-loops the container and takes the pod out of the Service.
+Nothing from `config`, `extraEnvFromConfigMaps` or `extraEnvFromSecrets` reaches it, and
+neither do the database, git and Aidbox credentials. The checkout is mounted read-only unless
+`config.INTERBOX_WORKSPACE_ACCESS` is `apply`. If you set that variable some other way, the
+chart can't see it and the agent can't edit. For `edge` or a digest, set
+`assistant.enabled: true` once the image has the `assistant` command. On an image without it
+the container crash-loops and takes the pod out of the Service.
 
 Its checkout lives on an `emptyDir` by default, so a restart clones the branch again and loses
 edits nobody pushed. `workspaceService.persistence.enabled: true` keeps it on a ReadWriteOnce
@@ -467,11 +468,11 @@ route:
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity rules for scheduling. |
 | apiPort | int | `3001` | Port the API and dashboard listen on, in the main pods and the workspace service. The chart sets `API_PORT` from it. |
-| assistant.enabled | bool | `nil` | Run the dashboard assistant in its own `assistant` container of the workspace service pod. Empty = on for an image tagged 2.9.0 or later, off for an older tag, `edge` or a digest, since an image without the `assistant` command would crash-loop the pod; set `true` for `edge` once it has the command. Off, an image that has it says the assistant container is not running. |
-| assistant.env | object | `{}` | Plain env of the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container. |
-| assistant.extraEnvFromSecrets | list | `[]` | Extra Secrets whose every key goes to the assistant container (envFrom). The agent can read all of it. |
+| assistant.enabled | bool | `nil` | Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later and off for older tags, `edge` and digests, because an image without the `assistant` command would crash-loop the pod. Set `true` for `edge` once that image has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running. |
+| assistant.env | object | `{}` | Env for the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container. |
+| assistant.extraEnvFromSecrets | list | `[]` | Extra Secrets loaded into the assistant container (envFrom). The agent can read every key in them. |
 | assistant.resources | object | `{"requests":{"cpu":"50m","ephemeral-storage":"256Mi","memory":"512Mi"}}` | Resources of the assistant container, which runs one agent per open conversation. Your keys merge with these; set one to `null` to drop it. |
-| assistant.secretKeys | list | `["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN"]` | Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets, as the model credential. A missing key is skipped. The container gets no other key of that Secret. |
+| assistant.secretKeys | list | `["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN"]` | Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets as its model credential. Missing keys are skipped, and the container gets no other key from that Secret. |
 | automountServiceAccountToken | bool | `false` | Don't mount the ServiceAccount token; interbox never calls the Kubernetes API. |
 | config | object | `{"AIDBOX_URL":"http://aidbox:8080","INTERBOX_WORKSPACE_POLL_MS":"5000","MLLP_HOST":"0.0.0.0","MLLP_PORT":"2575"}` | Non-secret env → ConfigMap (envFrom). Keys are env var names; `DATABASE_URL`, `API_PORT`, `INTERBOX_INSTANCE_ID`, `INTERBOX_WEBHOOK_PORT` and `INTERBOX_WORKSPACE_CACHE` fail the render. `INTERBOX_WORKSPACE_GIT_URL` and `INTERBOX_PUBLIC_URL` are required. `MLLP_HOST` and `MLLP_PORT` feed the workspace's MLLP source. |
 | database.createDatabase | bool | `true` | The engine creates the `interbox` db on boot (`DATABASE_URL` user needs `CREATEDB`). `false` sets `INTERBOX_SKIP_ENSURE_DB`: pre-create the db yourself. |

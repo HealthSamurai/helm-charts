@@ -100,16 +100,16 @@ workspaceService:
     fsGroupChangePolicy: OnRootMismatch
 
 assistant:
-  # -- (bool) Run the dashboard assistant in its own `assistant` container of the workspace service pod. Empty = on for an image tagged 2.9.0 or later, off for an older tag, `edge` or a digest, since an image without the `assistant` command would crash-loop the pod; set `true` for `edge` once it has the command. Off, an image that has it says the assistant container is not running.
+  # -- (bool) Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later and off for older tags, `edge` and digests, because an image without the `assistant` command would crash-loop the pod. Set `true` for `edge` once that image has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running.
   enabled: null
-  # -- Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets, as the model credential. A missing key is skipped. The container gets no other key of that Secret.
+  # -- Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets as its model credential. Missing keys are skipped, and the container gets no other key from that Secret.
   secretKeys:
     - CLAUDE_CODE_OAUTH_TOKEN
     - ANTHROPIC_API_KEY
     - ANTHROPIC_AUTH_TOKEN
-  # -- Plain env of the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container.
+  # -- Env for the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container.
   env: {}
-  # -- Extra Secrets whose every key goes to the assistant container (envFrom). The agent can read all of it.
+  # -- Extra Secrets loaded into the assistant container (envFrom). The agent can read every key in them.
   extraEnvFromSecrets: []
   # -- Resources of the assistant container, which runs one agent per open conversation. Your keys merge with these; set one to `null` to drop it.
   resources:
