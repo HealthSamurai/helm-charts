@@ -339,7 +339,8 @@ environment, so the container gets only what the agent's traffic needs:
 Nothing from `config`, `extraEnvFromConfigMaps` or `extraEnvFromSecrets` reaches it, and
 neither do the database, git and Aidbox credentials. The checkout is mounted read-only unless
 `config.INTERBOX_WORKSPACE_ACCESS` is `apply`. If you set that variable some other way, the
-chart can't see it and the agent can't edit. For `edge` or a digest, set
+chart can't see it and the agent can't edit. The container is on for 2.9.0 or later and plain
+`edge`. For `edge` pinned to a digest (`edge@sha256:…` or `image.digest`), set
 `assistant.enabled: true` once the image has the `assistant` command. On an image without it
 the container crash-loops and takes the pod out of the Service.
 
@@ -468,7 +469,7 @@ route:
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity rules for scheduling. |
 | apiPort | int | `3001` | Port the API and dashboard listen on, in the main pods and the workspace service. The chart sets `API_PORT` from it. |
-| assistant.enabled | bool | `nil` | Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later and off for older tags, `edge` and digests, because an image without the `assistant` command would crash-loop the pod. Set `true` for `edge` once that image has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running. |
+| assistant.enabled | bool | `nil` | Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later or plain `edge`, and off for older tags and for `edge` pinned to a digest, because an image without the `assistant` command would crash-loop the pod. Set `true` for a pinned `edge` build that has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running. |
 | assistant.env | object | `{}` | Env for the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container. |
 | assistant.extraEnvFromSecrets | list | `[]` | Extra Secrets loaded into the assistant container (envFrom). The agent can read every key in them. |
 | assistant.resources | object | `{"requests":{"cpu":"50m","ephemeral-storage":"256Mi","memory":"512Mi"}}` | Resources of the assistant container, which runs one agent per open conversation. Your keys merge with these; set one to `null` to drop it. |
