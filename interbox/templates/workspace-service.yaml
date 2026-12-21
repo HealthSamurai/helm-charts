@@ -80,6 +80,50 @@ spec:
             {{- /* The engine's default INTERBOX_WORKSPACE_CACHE. */}}
             - name: interbox-workspace-checkout
               mountPath: /tmp/interbox-engine
+        {{- if include "interbox.assistantContainer" . }}
+        {{- /* Not interbox.containerEnv: the agent inherits this container's whole env, so the database, git and Aidbox credentials stay off it. */}}
+        - name: assistant
+          image: {{ include "interbox.image" . }}
+          imagePullPolicy: {{ .Values.image.pullPolicy }}
+          args:
+            - assistant
+          env:
+            {{- /* The agent's CLI calls the workspace service's API over the pod's loopback. */}}
+            - name: INTERBOX_API_URL
+              value: http://127.0.0.1:{{ include "interbox.apiPort" . }}
+            {{- range .Values.assistant.secretKeys }}
+            - name: {{ . }}
+              valueFrom:
+                secretKeyRef:
+                  name: {{ include "interbox.secretName" $ }}
+                  key: {{ . }}
+                  optional: true
+            {{- end }}
+            {{- range $name, $value := .Values.assistant.env }}
+            - name: {{ $name }}
+              value: {{ $value | quote }}
+            {{- end }}
+          {{- with .Values.assistant.extraEnvFromSecrets }}
+          envFrom:
+            {{- range . }}
+            - secretRef:
+                name: {{ . }}
+            {{- end }}
+          {{- end }}
+          {{- with .Values.assistant.resources }}
+          resources:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          {{- with .Values.securityContext }}
+          securityContext:
+            {{- toYaml . | nindent 12 }}
+          {{- end }}
+          volumeMounts:
+            {{- /* The workspace service sends its checkout's path as the agent's working directory, so both mount it at the same path. */}}
+            - name: interbox-workspace-checkout
+              mountPath: /tmp/interbox-engine
+              readOnly: {{ ne (toString (index .Values.config "INTERBOX_WORKSPACE_ACCESS" | default "")) "apply" }}
+        {{- end }}
       volumes:
         - name: interbox-workspace-checkout
           {{- if .Values.workspaceService.persistence.enabled }}

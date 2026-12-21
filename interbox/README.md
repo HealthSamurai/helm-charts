@@ -4,7 +4,7 @@ Integration Engine for Modern Healthcare Solutions. This chart deploys the all-i
 interbox, which ingests HL7v2 over MLLP and runs the pipelines from your workspace, for
 example to deliver FHIR to Aidbox. The API and dashboard run in the same pod as the engine.
 
-![Version: 0.5.0](https://img.shields.io/badge/Version-0.5.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
+![Version: 0.6.0](https://img.shields.io/badge/Version-0.6.0-informational?style=flat-square) ![Type: application](https://img.shields.io/badge/Type-application-informational?style=flat-square) ![AppVersion: edge](https://img.shields.io/badge/AppVersion-edge-informational?style=flat-square)
 
 ## Installation
 
@@ -322,10 +322,25 @@ build and never clone or build. They reach the workspace service through
 
 The pod runs the same image with the `workspace` argument, one replica (none with
 `replicaCount: 0`) and the `Recreate` strategy. It gets the same env and secrets as the main
-pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL`, auth and, for the
-assistant, a Claude login (`CLAUDE_CODE_OAUTH_TOKEN` or `ANTHROPIC_API_KEY`). Neither pod gets
+pods: the `INTERBOX_WORKSPACE_*` settings and credentials, `DATABASE_URL` and auth. Neither pod gets
 Kubernetes Service variables (`enableServiceLinks: false`), so workspace code that reads
 `<NAME>_SERVICE_HOST` has to use the Service's DNS name instead.
+
+On an image tagged 2.9.0 or later the pod also runs the dashboard assistant's agent in a second
+container, `assistant`, from the same image. The agent can read that container's whole
+environment, so the container gets only what the agent's traffic needs:
+
+- the model credential: the keys of the chart's Secret that `assistant.secretKeys` lists
+  (`CLAUDE_CODE_OAUTH_TOKEN`, `ANTHROPIC_API_KEY`, `ANTHROPIC_AUTH_TOKEN`)
+- `assistant.env`: model routing, proxy and CA settings, and the traffic switches
+- `assistant.extraEnvFromSecrets`
+- `INTERBOX_API_URL`, set by the chart to the workspace service on the pod's loopback
+
+`config`, `extraEnvFromConfigMaps` and `extraEnvFromSecrets` do not reach it, nor do the
+database, git and Aidbox credentials. It mounts the checkout read-only unless
+`config.INTERBOX_WORKSPACE_ACCESS` is `apply`; with that value set elsewhere, the agent cannot edit.
+For `edge` or a digest, set `assistant.enabled: true` once the image has the `assistant`
+command; an image without it crash-loops the container and takes the pod out of the Service.
 
 Its checkout lives on an `emptyDir` by default, so a restart clones the branch again and loses
 edits nobody pushed. `workspaceService.persistence.enabled: true` keeps it on a ReadWriteOnce
@@ -452,6 +467,11 @@ route:
 |-----|------|---------|-------------|
 | affinity | object | `{}` | Affinity rules for scheduling. |
 | apiPort | int | `3001` | Port the API and dashboard listen on, in the main pods and the workspace service. The chart sets `API_PORT` from it. |
+| assistant.enabled | bool | `nil` | Run the dashboard assistant in its own `assistant` container of the workspace service pod. Empty = on for an image tagged 2.9.0 or later, off for an older tag, `edge` or a digest, since an image without the `assistant` command would crash-loop the pod; set `true` for `edge` once it has the command. Off, an image that has it says the assistant container is not running. |
+| assistant.env | object | `{}` | Plain env of the assistant container only: model routing (`ANTHROPIC_BASE_URL`, or `CLAUDE_CODE_USE_BEDROCK` with `AWS_REGION`, or `CLAUDE_CODE_USE_VERTEX` with `CLOUD_ML_REGION` and `ANTHROPIC_VERTEX_PROJECT_ID`), proxy and CA settings, traffic switches. `config` does not reach this container. |
+| assistant.extraEnvFromSecrets | list | `[]` | Extra Secrets whose every key goes to the assistant container (envFrom). The agent can read all of it. |
+| assistant.resources | object | `{"requests":{"cpu":"50m","ephemeral-storage":"256Mi","memory":"512Mi"}}` | Resources of the assistant container, which runs one agent per open conversation. Your keys merge with these; set one to `null` to drop it. |
+| assistant.secretKeys | list | `["CLAUDE_CODE_OAUTH_TOKEN","ANTHROPIC_API_KEY","ANTHROPIC_AUTH_TOKEN"]` | Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets, as the model credential. A missing key is skipped. The container gets no other key of that Secret. |
 | automountServiceAccountToken | bool | `false` | Don't mount the ServiceAccount token; interbox never calls the Kubernetes API. |
 | config | object | `{"AIDBOX_URL":"http://aidbox:8080","INTERBOX_WORKSPACE_POLL_MS":"5000","MLLP_HOST":"0.0.0.0","MLLP_PORT":"2575"}` | Non-secret env → ConfigMap (envFrom). Keys are env var names; `DATABASE_URL`, `API_PORT`, `INTERBOX_INSTANCE_ID`, `INTERBOX_WEBHOOK_PORT` and `INTERBOX_WORKSPACE_CACHE` fail the render. `INTERBOX_WORKSPACE_GIT_URL` and `INTERBOX_PUBLIC_URL` are required. `MLLP_HOST` and `MLLP_PORT` feed the workspace's MLLP source. |
 | database.createDatabase | bool | `true` | The engine creates the `interbox` db on boot (`DATABASE_URL` user needs `CREATEDB`). `false` sets `INTERBOX_SKIP_ENSURE_DB`: pre-create the db yourself. |
