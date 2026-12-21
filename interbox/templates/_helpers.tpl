@@ -133,7 +133,7 @@ envFrom:
 {{- if kindIs "invalid" $on -}}
 {{- $tag := toString (.Values.image.tag | default .Chart.AppVersion) | trimPrefix "v" -}}
 {{- $semver := and (regexMatch "^[0-9]+\\.[0-9]+\\.[0-9]+" $tag) (semverCompare ">=2.9.0-0" $tag) -}}
-{{- $on = or $semver (and (eq $tag "edge") (not .Values.image.digest)) -}}
+{{- $on = or $semver (and (eq $tag "edge") (not .Values.image.digest) (eq .Values.image.pullPolicy "Always")) -}}
 {{- end -}}
 {{- if $on }}true{{ end -}}
 {{- end -}}

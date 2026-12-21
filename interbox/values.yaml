@@ -108,7 +108,7 @@ workspaceService:
       assistant: {}
 
 assistant:
-  # -- (bool) Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later or plain `edge`, and off for older tags and for `edge` pinned to a digest, because an image without the `assistant` command would crash-loop the pod. Set `true` for a pinned `edge` build that has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running.
+  # -- (bool) Run the dashboard assistant in an `assistant` container of the workspace service pod. Empty turns it on for images tagged 2.9.0 or later or plain `edge` with `pullPolicy: Always`, and off for older tags and for any other `edge`, because an image without the `assistant` command would crash-loop the pod. Set `true` for an `edge` build that has the command. When it is off, a 2.9.0 or later image reports that the assistant container is not running.
   enabled: null
   # -- Keys of the chart's Secret (or `secrets.existingSecretName`) that the assistant container gets as its model credential. Missing keys are skipped, and the container gets no other key from that Secret.
   secretKeys:

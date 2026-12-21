@@ -122,7 +122,7 @@ spec:
             {{- /* The workspace service sends its checkout's path as the agent's working directory, so both mount it at the same path. */}}
             - name: interbox-workspace-checkout
               mountPath: /tmp/interbox-engine
-              readOnly: {{ ne (toString (index .Values.config "INTERBOX_WORKSPACE_ACCESS" | default "")) "apply" }}
+              readOnly: {{ ne (index .Values.config "INTERBOX_WORKSPACE_ACCESS" | default "" | toString | trim | lower) "apply" }}
         {{- end }}
       volumes:
         - name: interbox-workspace-checkout

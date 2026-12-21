@@ -68,6 +68,11 @@ spec:
 
 {{- with .Values.workspaceService.verticalPodAutoscaler }}
 {{- if .enabled }}
+{{- range $name, $_ := .containers }}
+{{- if not (has $name (list "workspace" "assistant")) }}
+{{- fail (printf "workspaceService.verticalPodAutoscaler.containers.%s: the workspace service pod has only workspace and assistant" $name) }}
+{{- end }}
+{{- end }}
 {{- $containers := pick (.containers | default dict) "workspace" }}
 {{- if include "interbox.assistantContainer" $ }}
 {{- $containers = merge $containers (pick (.containers | default dict) "assistant") }}
