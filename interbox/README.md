@@ -572,7 +572,8 @@ route:
 | workspaceService.persistence.storageClass | string | `""` | PVC `storageClassName`. Empty = the cluster default. |
 | workspaceService.podSecurityContext | object | `{"fsGroup":1000,"fsGroupChangePolicy":"OnRootMismatch"}` | Pod securityContext of the workspace service, set only with `persistence.enabled`: a cloud volume starts root-owned, and `fsGroup` lets the non-root user write it. On OpenShift set the group the project allows, or `null` to drop it. |
 | workspaceService.resources | object | `{"requests":{"cpu":"100m","ephemeral-storage":"1Gi","memory":"768Mi"}}` | Resources of the workspace service pod, which runs `bun install` and the workspace build. Your keys merge with these; set one to `null` to drop it. |
-| workspaceService.verticalPodAutoscaler.containers | object | `{"assistant":{},"workspace":{}}` | Policy per container, keyed `workspace` and `assistant`: `mode`, `controlledResources`, `controlledValues`, `minAllowed`, `maxAllowed`. `mode: "Off"` leaves a container out. |
-| workspaceService.verticalPodAutoscaler.enabled | bool | `false` | Add a `VerticalPodAutoscaler` for the workspace service pod. The cluster needs VPA installed. |
-| workspaceService.verticalPodAutoscaler.updatePolicy.minReplicas | int | `1` | Lets the updater act on the single pod; by default it skips workloads with fewer than 2 replicas. `null` keeps that default. |
-| workspaceService.verticalPodAutoscaler.updatePolicy.updateMode | string | `"Initial"` | `Initial` sizes a pod only when it starts. An eviction (`Recreate`, `InPlaceOrRecreate`) restarts the pod: it drops open assistant conversations, and on an `emptyDir` it loses edits nobody pushed. |
+| workspaceService.verticalPodAutoscaler.containers.assistant | object | `{}` |  |
+| workspaceService.verticalPodAutoscaler.containers.workspace | object | `{}` |  |
+| workspaceService.verticalPodAutoscaler.enabled | bool | `false` |  |
+| workspaceService.verticalPodAutoscaler.updatePolicy.minReplicas | int | `1` |  |
+| workspaceService.verticalPodAutoscaler.updatePolicy.updateMode | string | `"Initial"` |  |

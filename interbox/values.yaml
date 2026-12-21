@@ -99,14 +99,10 @@ workspaceService:
     fsGroup: 1000
     fsGroupChangePolicy: OnRootMismatch
   verticalPodAutoscaler:
-    # -- Add a `VerticalPodAutoscaler` for the workspace service pod. The cluster needs VPA installed.
     enabled: false
     updatePolicy:
-      # -- `Initial` sizes a pod only when it starts. An eviction (`Recreate`, `InPlaceOrRecreate`) restarts the pod: it drops open assistant conversations, and on an `emptyDir` it loses edits nobody pushed.
       updateMode: Initial
-      # -- Lets the updater act on the single pod; by default it skips workloads with fewer than 2 replicas. `null` keeps that default.
       minReplicas: 1
-    # -- Policy per container, keyed `workspace` and `assistant`: `mode`, `controlledResources`, `controlledValues`, `minAllowed`, `maxAllowed`. `mode: "Off"` leaves a container out.
     containers:
       workspace: {}
       assistant: {}
